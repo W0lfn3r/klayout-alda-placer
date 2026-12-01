@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<klayout-macro>
+ <description>ALDA placer: menu entry</description>
+ <version/>
+ <category>pymacros</category>
+ <prolog/>
+ <epilog/>
+ <doc/>
+ <autorun>true</autorun>
+ <autorun-early>false</autorun-early>
+ <priority>0</priority>
+ <shortcut/>
+ <show-in-menu>false</show-in-menu>
+ <group-name/>
+ <menu-path/>
+ <interpreter>python</interpreter>
+ <dsl-interpreter-name/>
+ <text># Puts this package's python/ folder on sys.path (no user paths) and adds the menu entry.
+import os
+import sys
+
+_python_dir = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "python"))
+if _python_dir not in sys.path:
+    sys.path.append(_python_dir)
+
+import alda_placer.menu
+alda_placer.menu.install()
+</text>
+</klayout-macro>

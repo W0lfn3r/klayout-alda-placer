@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<salt-grain>
+ <name>alda_placer</name>
+ <token/>
+ <hidden>false</hidden>
+ <version>0.1.0</version>
+ <api-version/>
+ <title>ALDA analog placer</title>
+ <doc>Netlist + PDK to a DRC-clean analog device placement, opened as a layout in KLayout.</doc>
+ <doc-url>https://github.com/W0lfn3r/klayout-alda-placer</doc-url>
+ <url>git+https://github.com/W0lfn3r/klayout-alda-placer[v0.1.0]</url>
+ <license>Apache-2.0</license>
+ <author>W0lfn3r</author>
+ <author-contact/>
+ <authored-time/>
+ <installed-time/>
+ <icon/>
+ <screenshot/>
+</salt-grain>
