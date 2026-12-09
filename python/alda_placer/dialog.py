@@ -1,5 +1,6 @@
-"""Placer dialog: Netlist, PDK, Devices tabs, a placeholder Placement tab and the Run tab
-(engine setup + run). One engine process at a time; inputs are kept in settings.json."""
+"""Placer dialog: Netlist, PDK, Devices, Placement tabs and the Run tab (engine setup, run,
+summary, GDS opened in a new view). One engine process at a time; inputs are kept in
+settings.json."""
 from __future__ import annotations
 
 import json
@@ -8,14 +9,12 @@ import sys
 
 import pya
 
-from alda_placer import __version__, engine, runner
+from alda_placer import __version__, engine, pdks, placement, runner
 from alda_placer.run_panel import RunPanel, guarded, wrapping_label
-from alda_placer.tabs import DevicesTab, NetlistTab, PdkTab, result_of
+from alda_placer.tabs import DevicesTab, NetlistTab, PdkTab, result_of, stage_done
 
-# Until the Placement tab builds them: the placer keys of the job (engine contract).
-_DEMO_JOB = {"num_blocks": 10, "seed": 42, "run_mode": "user", "topology": "BStarTopology",
-             "optimizer": "SimulatedAnnealingOptimizer"}
-_FROM_TABS = ("netlist", "top", "params", "pdk", "pdk_root")   # job keys the tabs set
+_EXTRA_HELP = ("Extra job keys (JSON object, engine contract), applied over the tabs — e.g. "
+               '{"num_blocks": 20} for the random netlist, {"route": true}:')
 
 
 class PlacerDialog(pya.QDialog):
@@ -26,6 +25,7 @@ class PlacerDialog(pya.QDialog):
         self.resize(820, 680)
         self.settings = engine.load_settings()
         self.detected_pdk = None
+        self.subckts = []               # of the last Read netlist (generate stage)
         self._panel = None              # the RunPanel of the running process
         layout = pya.QVBoxLayout(self)
         self._tabs = pya.QTabWidget(self)
@@ -35,10 +35,8 @@ class PlacerDialog(pya.QDialog):
         self._tabs.addTab(self._netlist, "Netlist")
         self._tabs.addTab(self._pdk, "PDK")
         self._tabs.addTab(self._devices, "Devices")
-        placement = pya.QLabel("Algorithm, seed, weights, time limit, solver.\n\n(not implemented yet: "
-                               "edit the job on the Run tab)", self)
-        placement.alignment = pya.Qt.AlignTop
-        self._tabs.addTab(placement, "Placement")
+        self._placement = placement.PlacementTab(self.settings, self)
+        self._tabs.addTab(self._placement, "Placement")
         self._tabs.addTab(self._run_tab(), "Run")
         self._tabs.setCurrentIndex(0 if engine.engine_current(engine.load_status()) else 4)
         layout.addWidget(self._tabs)
@@ -97,12 +95,16 @@ class PlacerDialog(pya.QDialog):
     @guarded
     def _show_devices(self, path: str) -> None:
         self._devices.load(path)
+        self._placement.set_netlist_size(len(self.subckts), self._devices.table.rowCount,
+                                         bool(engine.load_status().get("native")))
 
     def _save_settings(self) -> None:
         s = dict(self.settings)
         s.update(self._netlist.values())
         s.update(self._pdk.values())
-        s["job"] = self._job.toPlainText()
+        s["placement"] = self._placement.values()
+        s["extra_job"] = self._job.toPlainText()
+        s.pop("job", None)                  # C3's free job box
         self.settings = s
         engine.save_settings(s)
 
@@ -118,10 +120,9 @@ class PlacerDialog(pya.QDialog):
         row.addWidget(self._setup_text, 1)
         row.addWidget(setup)
         layout.addLayout(row)
-        layout.addWidget(pya.QLabel("Placer keys of the job (engine contract); netlist, top, params and "
-                                    "PDK come from their tabs:", page))
-        self._job = pya.QPlainTextEdit(self.settings.get("job") or json.dumps(_DEMO_JOB, indent=1), page)
-        self._job.setMaximumHeight(110)
+        layout.addWidget(wrapping_label(_EXTRA_HELP, page))
+        self._job = pya.QPlainTextEdit(self.settings.get("extra_job") or "{}", page)
+        self._job.setMaximumHeight(60)
         layout.addWidget(self._job)
         self._run_panel = RunPanel(page)
         layout.addWidget(self._run_panel, 1)
@@ -175,17 +176,33 @@ class PlacerDialog(pya.QDialog):
             return
         if not self.can_start():
             return
-        job = dict({k: v for k, v in job.items() if k not in _FROM_TABS}, **self.job_inputs())
+        job = {**self._placement.job(self._gds_possible()), **self.job_inputs(), **job}
         self._run_panel.clear()
         self._result.text = ""
         self.start(self._run_panel, runner.EngineRun(self.engine_dir(), job, self.env()), self._run_done)
 
+    def _gds_possible(self) -> bool:
+        """A GDS needs a PDK with PCells: not gpdk090 (the random netlist's), and a PDK root."""
+        pdk = self._pdk.values()["pdk"] or self.detected_pdk or ""
+        if not self.netlist() or pdk == pdks.GPDK090 or not self._pdk.values()["pdk_root"]:
+            return False
+        return True
+
     @guarded
     def _run_done(self, code: int, events: list) -> None:
         res = result_of(events)
-        if code == 0 and res:
-            self._result.text = "Result: %s\nGDS: %s\nCost %s, %.1f s" % (
-                res["path"], res.get("gds") or "-", res.get("cost"), res["elapsed_s"])
+        if code != 0 or not res:
+            self._show_setup()
+            return
+        text = placement.summary(events, res.get("path"))
+        self._result.text = "%s\n%.1f s — %s" % (text, res["elapsed_s"], res["path"])
+        if res.get("gds"):
+            technology = ""
+            with open(res["path"], encoding="utf-8") as f:
+                technology = json.load(f).get("technology", "")
+            note = placement.open_gds(res["gds"], stage_done(events, "generate").get("pdk", ""),
+                                      self.engine_dir(), self._pdk.values()["pdk_root"], technology)
+            self._run_panel.say("GDS opened: %s%s" % (res["gds"], "; " + note if note else ""))
         self._show_setup()
 
     @guarded

@@ -41,6 +41,15 @@ folder `~/.klayout/alda_placer/pdk/<pdk>/`, which every job gets as `pdk_root`.
   `$KLAYOUT` = this KLayout's executable (for the DRC decks) unless already set.
 - **Netlist read:** the job plus `stop_after: generate`; the report is the `generate` stage's
   done fields, the Devices table is the 013 JSON of the `result`.
+- **Placement job:** `run_mode`, `topology` / `optimizer`, `seed`, `solver_preset`, `weights`
+  (only keys that differ from the engine's defaults), with Advanced `warmup_strategy`,
+  `warmup_n_runs`, `solver`, `sym_mode`, `native`, `drop_unknown`; `gds: ""` when a GDS is wanted.
+  Presets and defaults are copied from `101_placementOptimizer.py` (`SOLVER_PRESETS`, `WEIGHTS`)
+  and must follow it.
+- **Result view:** summary from the 101 JSON `placement` (exhaustive: the run with `is_best`)
+  and the `run_result`, `warmup` and `ilp` stage events; the GDS from the `result` event opens via
+  `MainWindow.load_layout(path, 1)`, layer properties from the recipe's `sources.lyp`
+  (`$PDK_ROOT` = PDK tab, `$PDK` = the 101 JSON's `technology`).
 - **Slots:** every Qt slot catches its exceptions (one escaping a pya slot aborts KLayout).
 - **Cancel:** SIGKILL to the process group (warmup workers included); no event, partial files
   stay in the run folder.

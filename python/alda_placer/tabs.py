@@ -145,6 +145,7 @@ class NetlistTab(pya.QWidget):
                                 gen.get("blocks", 0) + dropped, gen.get("blocks", 0), dropped, dummies,
                                 ", ".join(gen.get("models", [])) or "-"))
         self._ctx.detected_pdk = gen.get("pdk")
+        self._ctx.subckts = gen.get("subckts", [])
         if path:
             self._on_devices(path)
         self._ctx.changed()

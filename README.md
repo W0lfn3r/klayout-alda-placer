@@ -46,9 +46,21 @@ installed PDK: PCells, DRC decks, SPICE libraries). Its files live in
 about how long (netlist only vs all models); **Extract rules** measures them into `pdk.json`
 (netlist only: appended, a few minutes; all models: ~20 min). gpdk090 is built in and needs none.
 
-**Run** tab: **Run** starts the job — its placer keys as shown (default: a random gpdk090
-netlist when no netlist is set), netlist / top / parameters / PDK from their tabs; **Cancel**
-stops it. Each engine call gets a folder in `~/.klayout/alda_placer/runs/`; the inputs are kept in
+**Placement** tab: algorithm (default ILP with warmups; B*-tree or sequence pair with
+simulated annealing, particle swarm, or exhaustive = all four, best wins), preset Fast /
+Balanced / Precise (ILP time limit per sub-model 2 / 5 / 30 s, gap 5 / 3 / 1 %, 4 / 8 / 8
+warmup runs), seed, cost weights; Advanced: warmup strategy and runs, ILP solver, symmetry mode,
+native kernels, drop unknown devices. It shows the expected run time as an upper bound:
+sub-models × (time limit + warmup time) + ~5 s, where every subckt below the top is placed in
+three shapes (tall, square, wide); most sub-models finish well before their limit. **Write a GDS and open it** needs a PDK with PCells (not
+gpdk090) and the PDK root.
+
+**Run** tab: **Run** starts the job from the tabs (a random gpdk090 netlist when no netlist is
+set); a box for extra job keys overrides them (e.g. `{"num_blocks": 20}`). **Cancel** stops it.
+Afterwards: area, HPWL, W/H and cost of the placement (exhaustive: the best run and every run's
+cost; hierarchical: per round the best of its shapes and the time), per ILP solve its start
+(best warmup) and final objective, status and time; the GDS opens
+in a new view with the PDK's layer colours. Each engine call gets a folder in `~/.klayout/alda_placer/runs/`; the inputs are kept in
 `~/.klayout/alda_placer/settings.json`.
 
 ## Repository layout
