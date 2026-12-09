@@ -95,9 +95,12 @@ class PlacerDialog(pya.QDialog):
         kl = "%s, its Python %d.%d" % ((pya.Application.instance().version(),)
                                        + tuple(sys.version_info[:2]))
         if self._engine_ready(status):
-            eng = "Engine: %s (Python %s, %s kernels)" % (
-                status["engine_dir"], status["python_version"],
-                "native" if status.get("native") else "Python")
+            eng = "Engine %s: %s (Python %s, %s kernels)" % (
+                status.get("engine_tag") or "(local)", status["engine_dir"],
+                status["python_version"], "native" if status.get("native") else "Python")
+        elif status.get("engine_installed"):
+            eng = ("Engine %s installed, this plugin needs %s: run Set up engine."
+                   % (status.get("engine_tag"), engine.load_lock()["tag"]))
         else:
             found = engine.find_python()
             if found is None:
@@ -110,7 +113,7 @@ class PlacerDialog(pya.QDialog):
 
     @staticmethod
     def _engine_ready(status: dict) -> bool:
-        return bool(status.get("engine_installed")) and os.path.isfile(engine.venv_python())
+        return engine.engine_current(status) and os.path.isfile(engine.venv_python())
 
     def _open_setup(self) -> None:
         from alda_placer.setup_dialog import SetupDialog

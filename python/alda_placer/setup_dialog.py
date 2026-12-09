@@ -82,11 +82,22 @@ class SetupDialog(pya.QDialog):
 
     def _engine_page(self):
         page, layout = self._page("2 / 4  Engine")
-        layout.addWidget(self._text(page, "ALDA engine folder (contains WorkDir/scripts/main.py "
-                                          "and requirements.txt). Its packages are installed "
-                                          "into the environment."))
+        lock = engine.load_lock()
+        self._download = pya.QRadioButton(
+            "Download the pinned engine %s from github.com/%s (~2 MB, sha256 checked) into %s"
+            % (lock["tag"], lock["repo"], os.path.join(engine.ENGINES, lock["tag"])), page)
+        local = pya.QRadioButton("Use a local engine folder (development: an ALDA checkout "
+                                 "with WorkDir/scripts/main.py and requirements.txt)", page)
+        self._download.checked = self._status.get("engine_tag", "") is not None
+        local.checked = not self._download.checked
+        layout.addWidget(self._download)
+        layout.addWidget(local)
+        layout.addWidget(self._text(page, "The engine's packages are then installed into the "
+                                          "environment."))
         row = pya.QHBoxLayout()
-        self._engine_dir = pya.QLineEdit(self._status.get("engine_dir", ""), page)
+        local_dir = self._status.get("engine_dir", "") if self._status.get("engine_tag") is None \
+            else ""
+        self._engine_dir = pya.QLineEdit(local_dir, page)
         browse = pya.QPushButton("Browse…", page)
         browse.clicked += self._browse
         row.addWidget(self._engine_dir, 1)
@@ -117,7 +128,7 @@ class SetupDialog(pya.QDialog):
     def _show(self, index: int) -> None:
         self._pages.setCurrentIndex(index)
         done_before = (os.path.isfile(engine.venv_python()) and "python" in self._status,
-                       bool(self._status.get("engine_installed")), False, False)
+                       engine.engine_current(self._status), False, False)
         self._skip.visible = done_before[index]
         self._next.text = ("Create environment", "Install", "Continue", "Close")[index]
         self._next.enabled = not (index == 0 and self._python is None)
@@ -130,7 +141,11 @@ class SetupDialog(pya.QDialog):
     def _prepare_native(self) -> None:
         engine_dir = self._status["engine_dir"]
         linker = engine_setup.linker_error()
-        if linker:
+        if not os.path.isdir(os.path.join(engine_dir, "native")):
+            self._temp_rust = False
+            linker = "this engine has no native/ source"
+            text = "No native kernel in this engine: it runs with Python kernels."
+        elif linker:
             self._temp_rust = False
             text = "Cannot build: %s\nThe engine runs with Python kernels." % linker
         elif engine_setup.path_rust_works(engine_dir):
@@ -165,13 +180,23 @@ class SetupDialog(pya.QDialog):
         if index == 0:
             self._start(engine_setup.venv_commands(self._python[0]), self._venv_done)
         elif index == 1:
-            engine_dir = os.path.abspath(os.path.expanduser(self._engine_dir.text.strip()))
-            error = engine_setup.engine_error(engine_dir)
-            if error:
-                self._append("ERROR: " + error)
-                return
+            if self._download.checked:
+                tag = engine.load_lock()["tag"]
+                engine_dir = os.path.join(engine.ENGINES, tag)
+                commands = engine_setup.fetch_commands()
+            else:
+                tag = None
+                engine_dir = os.path.abspath(os.path.expanduser(self._engine_dir.text.strip()))
+                error = engine_setup.engine_error(engine_dir)
+                if error:
+                    self._append("ERROR: " + error)
+                    return
+                commands = []
             self._status["engine_dir"] = engine_dir
-            self._start(engine_setup.requirements_commands(engine_dir), self._engine_done)
+            self._status["engine_tag"] = tag
+            self._status["engine_installed"] = False
+            self._start(commands + engine_setup.requirements_commands(engine_dir),
+                        self._engine_done)
         elif index == 2:
             if not self._build.checked:
                 self._status["native"] = False

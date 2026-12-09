@@ -16,7 +16,9 @@ HOME = os.path.join(os.path.expanduser("~"), ".klayout", "alda_placer")
 VENV = os.path.join(HOME, "venv")
 RUST = os.path.join(HOME, "rust")
 RUNS = os.path.join(HOME, "runs")
+ENGINES = os.path.join(HOME, "engine")      # one folder per downloaded tag
 _STATUS = os.path.join(HOME, "engine.json")
+LOCK = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "engine.lock"))
 
 
 def find_python() -> Optional[Tuple[str, Tuple[int, int]]]:
@@ -59,3 +61,16 @@ def save_status(status: dict) -> None:
 
 def main_script(engine_dir: str) -> str:
     return os.path.join(engine_dir, "WorkDir", "scripts", "main.py")
+
+
+def load_lock() -> dict:
+    """The pinned engine: repo, tag, sha256 of its tarball, paths to extract."""
+    with open(LOCK, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def engine_current(status: dict) -> bool:
+    """Engine packages installed, and a downloaded engine is the tag engine.lock pins."""
+    tag = status.get("engine_tag")
+    return bool(status.get("engine_installed")) and (tag is None
+                                                     or tag == load_lock()["tag"])

@@ -38,6 +38,12 @@ def engine_error(engine_dir: str) -> Optional[str]:
     return None
 
 
+def fetch_commands() -> List[Command]:
+    """Download + extract of the pinned tag into engine.ENGINES/<tag> (venv Python, stdlib only)."""
+    script = os.path.join(os.path.dirname(__file__), "engine_fetch.py")
+    return [([engine.venv_python(), script, engine.LOCK, engine.ENGINES], None, None)]
+
+
 def requirements_commands(engine_dir: str) -> List[Command]:
     req = os.path.join(engine_dir, "requirements.txt")
     return [([engine.venv_python(), "-m", "pip", "install", "-r", req], None, None)]

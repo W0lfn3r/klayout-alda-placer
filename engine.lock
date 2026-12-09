@@ -1,0 +1,17 @@
+{
+ "repo": "WolfN3r/ALDA_placementOptimizer",
+ "tag": "v2.0.0",
+ "sha256": "8a7c869b82fa4a9bf5ed036a607c9eafa6663e4b2486296f4a270a01656f8a38",
+ "include": [
+  "WorkDir/scripts/",
+  "WorkDir/pdk/*",
+  "WorkDir/myPDK/",
+  "native/",
+  "requirements.txt",
+  "docs/engine_contract.md"
+ ],
+ "exclude": [
+  "WorkDir/scripts/lib/tests/",
+  "WorkDir/scripts/bench_warmstart.py"
+ ]
+}
