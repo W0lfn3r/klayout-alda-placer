@@ -1,7 +1,7 @@
 {
  "repo": "WolfN3r/ALDA_placementOptimizer",
- "tag": "v2.1.1",
- "sha256": "b39c13e44239cbb721d7b912b651df8a4d4c25936fc27e208349afd29d6da534",
+ "tag": "v2.2.1",
+ "sha256": "bf9c6f39a0b7a60459c3b549bff416e9736f6bd7ba6183f06a59de0d3783fd9a",
  "include": [
   "WorkDir/scripts/",
   "WorkDir/pdk/*",
@@ -14,5 +14,11 @@
  "exclude": [
   "WorkDir/scripts/lib/tests/",
   "WorkDir/scripts/bench_warmstart.py"
- ]
+ ],
+ "native": {
+  "alda_native-0.1.0-cp310-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl": "956a727ffd80a6505e257aa287c76d0ff1a9e3e4a74711128d078f8edf4f835c",
+  "alda_native-0.1.0-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl": "24e59dd2767fb3154adfb1f3427ae202829ab56a3104e36e8bcf1e5089737f20",
+  "alda_native-0.1.0-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl": "eb8885afd876464163612c8cffbf588f10e5fb14a59f78261a8a692126c68943",
+  "alda_native-0.1.0-cp310-abi3-win_amd64.whl": "56d02b972f06db312dd574141c7463261d941a686979b9e6c05c568714fc6607"
+ }
 }
