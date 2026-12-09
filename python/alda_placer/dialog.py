@@ -44,6 +44,7 @@ class PlacerDialog(pya.QDialog):
         close.clicked += self.accept
         layout.addWidget(close)
         self.finished += self._on_finished
+        self.changed()                  # Run / Read enabled only once the engine is set up
 
     # --- state shared with the tabs -------------------------------------------------------------
 
@@ -87,10 +88,10 @@ class PlacerDialog(pya.QDialog):
 
     def changed(self) -> None:
         """Enable / disable what depends on the engine, a running process or the inputs."""
-        idle = self.idle()
-        self._netlist.read_button.enabled = idle
+        ready = self.idle() and _engine_ready(engine.load_status())
+        self._netlist.read_button.enabled = ready
         self._pdk.refresh()
-        self._run_button.enabled = idle and _engine_ready(engine.load_status())
+        self._run_button.enabled = ready
 
     @guarded
     def _show_devices(self, path: str) -> None:
