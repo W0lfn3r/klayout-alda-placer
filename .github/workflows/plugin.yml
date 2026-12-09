@@ -1,0 +1,33 @@
+# Plugin's OS-specific code on Linux, Windows and macOS without KLayout: Python discovery,
+# engine setup (venv, pinned download, packages), an engine run, Cancel of the process tree.
+# Plugin code runs on Python 3.9 (KLayout's oldest); the engine gets 3.12 and 3.13 to find.
+name: plugin
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    name: smoke ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: |
+            3.12
+            3.13
+            3.9
+      - name: Smoke test (plugin code on Python 3.9)
+        shell: bash
+        run: |
+          python --version
+          python -m pip install psutil
+          python .github/ci/plugin_smoke.py
