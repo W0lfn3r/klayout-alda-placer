@@ -3,12 +3,12 @@
  <name>alda_placer</name>
  <token/>
  <hidden>false</hidden>
- <version>0.2.0</version>
+ <version>0.3.0</version>
  <api-version/>
  <title>ALDA analog placer</title>
  <doc>Analog device placement: a SPICE netlist and an installed PDK (sky130 recipe included) to a spacing-correct placement, opened as a layout in KLayout. Needs Python 3.12-3.13 and internet once for the engine setup; Linux and macOS (Windows x64 checked in CI).</doc>
  <doc-url>https://github.com/W0lfn3r/klayout-alda-placer</doc-url>
- <url>git+https://github.com/W0lfn3r/klayout-alda-placer[v0.2.0]</url>
+ <url>git+https://github.com/W0lfn3r/klayout-alda-placer[v0.3.0]</url>
  <license>Apache-2.0</license>
  <author>W0lfn3r</author>
  <author-contact/>

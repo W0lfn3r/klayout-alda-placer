@@ -1,5 +1,5 @@
 """CI smoke test of the plugin's OS-specific code, without KLayout (the modules below do not
-import pya): engine Python discovery, setup commands (venv, pinned engine download, packages),
+import pya): engine Python discovery, setup commands (venv, pinned engine download, packages, prebuilt native wheel),
 an engine run with its events, and Cancel killing the whole process tree (warmup workers).
 Runs in a throwaway home: HOME / USERPROFILE point at a temp folder before the import."""
 import os
@@ -100,5 +100,21 @@ time.sleep(2)
 alive = [p for p in tree if p.is_running() and p.status() != psutil.STATUS_ZOMBIE]
 print("exit", run.returncode(), "still alive:", [(p.pid, p.name()) for p in alive])
 assert run.returncode() is not None and not alive
+
+# last: with the native kernel the warmups end too fast for the Cancel test above
+lock = engine.load_lock()
+wheel = engine_setup.prebuilt_wheel(lock, {"engine_tag": lock["tag"]})
+print("prebuilt wheel:", wheel)
+if lock.get("native"):
+    step("prebuilt native kernel: download, sha256, install, SA run uses it")
+    assert wheel, "engine.lock has native wheels, none fits this computer"
+    for argv, env, cwd in engine_setup.prebuilt_commands(wheel):
+        run_command(argv, env, cwd)
+    run = runner.EngineRun(engine_dir, {"num_blocks": 10, "run_mode": "user", "topology": "BStarTopology",
+                                        "optimizer": "SimulatedAnnealingOptimizer", "native": "auto"})
+    events = wait_events(run)
+    start = next((e for e in events if e["event"] == "run_start"), {})
+    print("exit", run.returncode(), "native", start.get("placer", {}).get("native"))
+    assert run.returncode() == 0 and start.get("placer", {}).get("native"), "native kernels not used"
 
 print("\nOK")

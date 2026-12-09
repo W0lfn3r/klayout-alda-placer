@@ -4,9 +4,10 @@ Analog device placement inside KLayout: SPICE netlist + PDK in, a DRC-clean plac
 opened as a layout you can adjust and ship. Every instance carries its name, model, sizes and
 terminal nets.
 
-> **Status: 0.2.0, first working release.** Tested with sky130 on Linux (IIC-OSIC-TOOLS
-> container) and macOS (Apple silicon). Windows x64: engine setup, a placement and Cancel pass
-> in CI; the dialog itself is not yet tried there. See *Limits* below.
+> **Status: 0.3.0.** Prebuilt native kernels: setup needs no Rust or compiler on Linux
+> x86_64/aarch64, Windows x64 and macOS. Tested with sky130 on Linux (IIC-OSIC-TOOLS container)
+> and macOS (Apple silicon). Windows x64: engine setup, a placement and Cancel pass in CI; the
+> dialog itself is not yet tried there. See *Limits* below.
 
 ## Install
 
@@ -20,9 +21,10 @@ Requirements:
 - **An installed PDK with KLayout PCells** for real layouts (`$PDK_ROOT`, e.g. sky130A from
   volare / ciel: `libs.tech/klayout` and the SPICE models). Without one, only the built-in
   gpdk090 demo runs (no GDS).
-- Optional: a C linker and Rust for the native kernels (the wizard can fetch a temporary Rust on
-  Linux and macOS; on Windows, Rust on `PATH` and the MSVC build tools). Prebuilt native files
-  are planned for 0.3.0.
+- Native kernels (optional, faster): prebuilt for Linux x86_64/aarch64, Windows x64 and macOS
+  (Intel and Apple silicon), downloaded at setup; no compiler needed. Elsewhere, or with a local
+  engine checkout: a C linker and Rust (the wizard can fetch a temporary Rust on Linux and macOS;
+  on Windows, Rust on `PATH` and the MSVC build tools).
 
 **Salt package manager** (once the package is registered):
 Tools → Manage Packages → Install New Packages → *alda_placer* → Apply.
@@ -52,8 +54,9 @@ Tools → ALDA Placer… (or the toolbar button).
 **Run** tab → **Set up engine…** once: creates `~/.klayout/alda_placer/venv` from the Python
 found on `PATH`, downloads the engine release pinned in `engine.lock` into
 `~/.klayout/alda_placer/engine/<tag>/` (sha256 checked; or uses a local `ALDA_placementOptimizer`
-checkout, for development), installs its packages, and optionally builds
-the native kernel (Rust from `PATH`, or a temporary one in `~/.klayout/alda_placer/rust/`).
+checkout, for development), installs its packages, and optionally the native kernel: the
+prebuilt wheel of the pinned release (sha256 checked), else a build with Rust from `PATH` or a
+temporary one in `~/.klayout/alda_placer/rust/`.
 
 **Netlist** tab: SPICE netlist, top subckt (the list fills after a read; empty = the last
 `.subckt`), parameter JSON files. **Read netlist** runs the engine up to device generation and
@@ -131,7 +134,8 @@ result.
 |---|---|
 | `grain.xml` | Salt package description (name, version, download URL) |
 | `pymacros/alda_placer_autorun.lym` | runs at KLayout start: adds `python/` to the import path, installs the menu entry |
-| `engine.lock` | engine release the plugin runs: ALDA repo, tag, sha256 of its tarball, paths extracted |
+| `engine.lock` | engine release the plugin runs: ALDA repo, tag, sha256 of its tarball, paths extracted, sha256 of the prebuilt `alda_native` wheels |
+| `tools/pin_engine.py` | writes a new engine tag and its hashes into `engine.lock` |
 | `python/alda_placer/` | KLayout-side code (menu, dialog and tabs, engine setup, runner, PDK folders); kept compatible with Python 3.9 |
 
 ## Development
@@ -145,8 +149,10 @@ ln -s "$PWD" ~/.klayout/salt/alda_placer
 ## Release
 
 1. Bump `<version>` and the tag in `<url>` of `grain.xml` and `__version__` in
-   `python/alda_placer/__init__.py`. A new engine tag: set `tag` and `sha256` in `engine.lock`
-   (`curl -sL <codeload URL> | shasum -a 256`) and check its `include` list against the tag's tree.
+   `python/alda_placer/__init__.py`. A new engine tag: wait until its CI has attached the
+   `alda_native` wheels and `SHA256SUMS` to the GitHub release, then `python3 tools/pin_engine.py
+   <tag>` (tag, tarball sha256, wheel sha256s into `engine.lock`) and check the lock's `include`
+   list against the tag's tree.
 2. Merge `dev/wmi` into `main`, `git tag -a v<version>`, push `main` and the tag.
 3. Salt Mine: register the package at klayout.de (the `grain.xml` URL points at the tag).
 
