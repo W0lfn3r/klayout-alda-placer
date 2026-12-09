@@ -9,9 +9,9 @@ terminal nets.
 
 ## Install
 
-Requirements: KLayout ≥ 0.28 (with Qt bindings, the default builds) and, for the placement
-engine, a `python3` ≥ 3.10 on `PATH` (KLayout's own Python may be older; the package finds
-the newer one by itself).
+Requirements: KLayout ≥ 0.28 (with Qt bindings, the default builds; its Python ≥ 3.9) and,
+for the placement engine, a Python 3.11–3.13 on `PATH` (KLayout's own Python may be older; the
+package finds the newer one by itself).
 
 **Salt package manager** (once the package is registered):
 Tools → Manage Packages → Install New Packages → *alda_placer* → Apply.
@@ -28,13 +28,20 @@ Nothing else to configure: the package adds its own Python folder at start-up.
 
 Tools → ALDA Placer… (or the toolbar button).
 
+**Run** tab → **Set up engine…** once: creates `~/.klayout/alda_placer/venv` from the Python
+found on `PATH`, installs the engine's packages from an ALDA engine folder (until the pinned
+download exists: an `ALDA_placementOptimizer` checkout at the pinned tag), and optionally builds
+the native kernel (Rust from `PATH`, or a temporary one in `~/.klayout/alda_placer/rust/`).
+Then **Run** starts the job shown (default: a random gpdk090 netlist), **Cancel** stops it;
+each run gets a folder in `~/.klayout/alda_placer/runs/`.
+
 ## Repository layout
 
 | Path | What |
 |---|---|
 | `grain.xml` | Salt package description (name, version, download URL) |
 | `pymacros/alda_placer_autorun.lym` | runs at KLayout start: adds `python/` to the import path, installs the menu entry |
-| `python/alda_placer/` | KLayout-side code (menu, dialog, engine discovery); kept compatible with Python 3.8 |
+| `python/alda_placer/` | KLayout-side code (menu, dialog, engine setup, runner); kept compatible with Python 3.9 |
 
 ## Development
 

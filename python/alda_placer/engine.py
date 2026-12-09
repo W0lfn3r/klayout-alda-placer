@@ -1,12 +1,22 @@
-"""Finds a Python >= 3.10 for the engine process (KLayout's own Python may be older)."""
+"""Engine Python discovery, the plugin's user folder and the saved setup status."""
 from __future__ import annotations
 
+import json
+import os
 import shutil
 import subprocess
 from typing import Optional, Tuple
 
-MIN_VERSION = (3, 10)
-_CANDIDATES = ("python3.13", "python3.12", "python3.11", "python3.10", "python3")
+# gdsfactory (engine requirement since v2.0.0) supports Python 3.11–3.13 only.
+MIN_VERSION = (3, 11)
+MAX_VERSION = (3, 13)
+_CANDIDATES = ("python3.13", "python3.12", "python3.11", "python3")
+
+HOME = os.path.join(os.path.expanduser("~"), ".klayout", "alda_placer")
+VENV = os.path.join(HOME, "venv")
+RUST = os.path.join(HOME, "rust")
+RUNS = os.path.join(HOME, "runs")
+_STATUS = os.path.join(HOME, "engine.json")
 
 
 def find_python() -> Optional[Tuple[str, Tuple[int, int]]]:
@@ -19,6 +29,33 @@ def find_python() -> Optional[Tuple[str, Tuple[int, int]]]:
                              capture_output=True, text=True, timeout=10)
         if out.returncode == 0:
             ver = tuple(int(v) for v in out.stdout.split())
-            if ver >= MIN_VERSION:
+            if MIN_VERSION <= ver <= MAX_VERSION:
                 return path, ver
     return None
+
+
+def venv_python() -> str:
+    if os.name == "nt":
+        return os.path.join(VENV, "Scripts", "python.exe")
+    return os.path.join(VENV, "bin", "python")
+
+
+def load_status() -> dict:
+    """Saved setup status ({} before the first setup)."""
+    try:
+        with open(_STATUS, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def save_status(status: dict) -> None:
+    os.makedirs(HOME, exist_ok=True)
+    tmp = _STATUS + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(status, f, indent=1)
+    os.replace(tmp, _STATUS)
+
+
+def main_script(engine_dir: str) -> str:
+    return os.path.join(engine_dir, "WorkDir", "scripts", "main.py")
