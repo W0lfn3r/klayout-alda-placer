@@ -2,8 +2,11 @@
 
 Run as a script, so the wizard shows its output and can cancel it:
     python engine_fetch.py <engine.lock> <engines folder>
-Result: <engines folder>/<tag>/ (nothing is downloaded when it exists). Lines on stdout: progress
-and the outcome; exit 1 with a message on a failed download, a wrong sha256 or a bad archive.
+    python engine_fetch.py --wheel <engine.lock> <wheel file name> <folder>
+Result: <engines folder>/<tag>/ (nothing is downloaded when it exists), or <folder>/<wheel>: a
+prebuilt alda_native wheel from the tag's release, checked against the sha256 the lock pins.
+Lines on stdout: progress and the outcome; exit 1 with a message on a failed download, a wrong
+sha256 or a bad archive.
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ import urllib.error
 import urllib.request
 
 URL = "https://codeload.github.com/{repo}/tar.gz/refs/tags/{tag}"
+WHEEL_URL = "https://github.com/{repo}/releases/download/{tag}/{name}"
 _CHUNK = 1 << 16
 _REPORT_EVERY = 1 << 20
 
@@ -114,9 +118,35 @@ def fetch(lock_path: str, engines: str) -> str:
     return final
 
 
+def fetch_wheel(lock_path: str, name: str, folder: str) -> str:
+    with open(lock_path, encoding="utf-8") as f:
+        lock = json.load(f)
+    expected = lock.get("native", {}).get(name)
+    if expected is None:
+        raise ValueError("engine.lock pins no wheel %s" % name)
+    final = os.path.join(folder, name)
+    os.makedirs(folder, exist_ok=True)
+    url = WHEEL_URL.format(name=name, **lock)
+    print("downloading %s" % url, flush=True)
+    part = final + ".part"
+    try:
+        sha = download(url, part)
+        if sha != expected:
+            raise ValueError("sha256 mismatch: got %s, engine.lock pins %s" % (sha, expected))
+        print("sha256 ok", flush=True)
+        os.replace(part, final)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+    return final
+
+
 if __name__ == "__main__":
     try:
-        fetch(sys.argv[1], sys.argv[2])
+        if sys.argv[1] == "--wheel":
+            fetch_wheel(sys.argv[2], sys.argv[3], sys.argv[4])
+        else:
+            fetch(sys.argv[1], sys.argv[2])
     except Exception as e:      # one readable line for the wizard's log instead of a traceback
         print("ERROR: %s: %s" % (type(e).__name__, e), flush=True)
         sys.exit(1)

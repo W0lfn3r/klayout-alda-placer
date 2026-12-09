@@ -25,6 +25,7 @@ class SetupDialog(pya.QDialog):
         self._proc = None
         self._on_done = None
         self._temp_rust = False
+        self._prebuilt = None           # wheel file name from engine.lock when one fits
         self._timer = pya.QTimer(self)
         self._timer.interval = _POLL_MS
         self._timer.timeout += self._poll
@@ -137,8 +138,7 @@ class SetupDialog(pya.QDialog):
         page, layout = self._page("3 / 4  Native kernel (optional)")
         self._native_text = self._text(page)
         layout.addWidget(self._native_text)
-        self._build = pya.QCheckBox("Build the native kernel (faster; same results as Python)",
-                                    page)
+        self._build = pya.QCheckBox(page)
         self._keep = pya.QCheckBox("Keep the compiler for future updates", page)
         layout.addWidget(self._build)
         layout.addWidget(self._keep)
@@ -167,8 +167,16 @@ class SetupDialog(pya.QDialog):
 
     def _prepare_native(self) -> None:
         engine_dir = self._status["engine_dir"]
-        linker = engine_setup.linker_error()
-        if not os.path.isdir(os.path.join(engine_dir, "native")):
+        self._prebuilt = engine_setup.prebuilt_wheel(engine.load_lock(), self._status)
+        self._build.text = ("%s the native kernel (faster; same results as Python)"
+                            % ("Install" if self._prebuilt else "Build"))
+        linker = None if self._prebuilt else engine_setup.linker_error()
+        if self._prebuilt:
+            self._temp_rust = False
+            text = ("A prebuilt native kernel for this computer comes with engine %s: %s "
+                    "(download < 1 MB, sha256 checked). No compiler is needed."
+                    % (self._status["engine_tag"], self._prebuilt))
+        elif not os.path.isdir(os.path.join(engine_dir, "native")):
             self._temp_rust = False
             linker = "this engine has no native/ source"
             text = "No native kernel in this engine: it runs with Python kernels."
@@ -238,7 +246,10 @@ class SetupDialog(pya.QDialog):
                 self._show(3)
                 return
             engine_dir = self._status["engine_dir"]
-            commands = engine_setup.native_commands(engine_dir, self._temp_rust)
+            if self._prebuilt:
+                commands = engine_setup.prebuilt_commands(self._prebuilt)
+            else:
+                commands = engine_setup.native_commands(engine_dir, self._temp_rust)
             if self._temp_rust and not os.path.isdir(engine.RUST):
                 commands = engine_setup.rustup_commands(engine_dir) + commands
             self._start(commands, self._native_done)
@@ -267,13 +278,16 @@ class SetupDialog(pya.QDialog):
     def _native_done(self, ok: bool) -> None:
         self._status["native"] = ok
         if not ok:
-            self._append("Native build failed: the engine runs with Python kernels.")
+            self._append("Native kernel %s failed: the engine runs with Python kernels."
+                         % ("install" if self._prebuilt else "build"))
         if self._temp_rust and not self._keep.checked:
             engine_setup.remove_rust()
         self._show(3)
 
     def _finish(self) -> None:
-        if not self._temp_rust:
+        if self._prebuilt and self._status.get("native"):
+            rust = "prebuilt, no compiler used"
+        elif not self._temp_rust:
             rust = "Rust from PATH" if self._status.get("native") else "no compiler used"
         elif os.path.isdir(engine.RUST):
             rust = "compiler kept in %s" % engine.RUST

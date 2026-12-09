@@ -6,6 +6,7 @@ checks that decide what a step does are plain functions. No pya here.
 from __future__ import annotations
 
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -50,6 +51,34 @@ def requirements_commands(engine_dir: str) -> List[Command]:
 
 
 # --- Native kernel ------------------------------------------------------------------------
+
+_WHEEL_OS = {"darwin": "macosx", "win32": "win", "linux": "manylinux"}
+_WHEEL_ARCH = {"x86_64": ("x86_64", "amd64"), "amd64": ("x86_64", "amd64"),
+               "aarch64": ("aarch64", "arm64"), "arm64": ("aarch64", "arm64")}
+
+
+def prebuilt_wheel(lock: dict, status: dict) -> Optional[str]:
+    """The lock's alda_native wheel for this computer, None if there is none or the engine is not
+    the downloaded pinned tag (a local checkout may differ from the release's native code)."""
+    if status.get("engine_tag") != lock.get("tag"):
+        return None
+    system = _WHEEL_OS.get(sys.platform)
+    arch = _WHEEL_ARCH.get(platform.machine().lower(), ())
+    for name in sorted(lock.get("native", {})):
+        tag = name[:-len(".whl")].split("-")[-1]        # platform tag, e.g. win_amd64
+        if system and tag.startswith(system) and any(a in tag for a in arch):
+            return name
+    return None
+
+
+def prebuilt_commands(name: str) -> List[Command]:
+    """Download (sha256 checked) and install of the prebuilt wheel; no compiler needed."""
+    script = os.path.join(os.path.dirname(__file__), "engine_fetch.py")
+    folder = os.path.join(engine.ENGINES, "wheels")
+    return [([engine.venv_python(), script, "--wheel", engine.LOCK, name, folder], None, None),
+            ([engine.venv_python(), "-m", "pip", "install", "--force-reinstall", "--no-deps",
+              os.path.join(folder, name)], None, None),
+            ([engine.venv_python(), "-c", "import alda_native"], None, None)]
 
 def linker_error() -> Optional[str]:
     """What is missing to link Rust code, None if a linker is there."""
