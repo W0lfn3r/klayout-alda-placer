@@ -57,11 +57,29 @@ def linker_error() -> Optional[str]:
         ok = subprocess.run(["xcode-select", "-p"], capture_output=True).returncode == 0
         return None if ok else "Xcode Command Line Tools missing: run  xcode-select --install"
     if os.name == "nt":
-        return None if shutil.which("link") else (
+        return None if _msvc_installed() else (
             "MSVC Build Tools missing: install 'Desktop development with C++' (Visual Studio "
             "Build Tools)")
     return None if shutil.which("cc") else (
         "no C compiler/linker 'cc': install build-essential (Debian/Ubuntu) or gcc (RHEL)")
+
+
+def _msvc_installed() -> bool:
+    """Visual Studio / Build Tools with the C++ x64 tools (what Rust's MSVC target links with);
+    link.exe is on PATH only in a developer prompt, so ask vswhere."""
+    vswhere = os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                           "Microsoft Visual Studio", "Installer", "vswhere.exe")
+    if not os.path.isfile(vswhere):
+        return bool(shutil.which("link"))
+    out = subprocess.run([vswhere, "-latest", "-products", "*", "-requires",
+                          "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property",
+                          "installationPath"], capture_output=True, text=True, **engine.NO_WINDOW)
+    return out.returncode == 0 and bool(out.stdout.strip())
+
+
+def temporary_rust_possible() -> bool:
+    """The temporary rustup install runs sh.rustup.rs through sh: not on Windows."""
+    return os.name != "nt"
 
 
 def rust_env(temporary: bool) -> dict:
@@ -74,7 +92,7 @@ def rust_env(temporary: bool) -> dict:
     return env
 
 
-def _pinned_toolchain(engine_dir: str) -> str:
+def pinned_toolchain(engine_dir: str) -> str:
     """channel of native/rust-toolchain.toml (no tomllib in Python 3.9)."""
     with open(os.path.join(engine_dir, "native", "rust-toolchain.toml"), encoding="utf-8") as f:
         return re.search(r'^channel\s*=\s*"([^"]+)"', f.read(), re.M).group(1)
@@ -92,15 +110,16 @@ def path_rust_works(engine_dir: str) -> bool:
     """
     if not shutil.which("cargo"):
         return False
-    channel = _pinned_toolchain(engine_dir)
+    channel = pinned_toolchain(engine_dir)
     if shutil.which("rustup"):
         out = subprocess.run(["rustup", "toolchain", "list"], capture_output=True, text=True,
-                             timeout=60)
+                             timeout=60, **engine.NO_WINDOW)
         names = [line.split()[0] for line in out.stdout.splitlines() if line.strip()]
         return out.returncode == 0 and any(n == channel or n.startswith(channel + "-")
                                            for n in names)
     # cargo without rustup (distribution package) ignores rust-toolchain.toml: not older than it.
-    out = subprocess.run(["cargo", "--version"], capture_output=True, text=True, timeout=60)
+    out = subprocess.run(["cargo", "--version"], capture_output=True, text=True, timeout=60,
+                         **engine.NO_WINDOW)
     if out.returncode != 0:
         return False
     if not re.fullmatch(r"\d+\.\d+\.\d+", channel):

@@ -69,17 +69,43 @@ class SetupDialog(pya.QDialog):
 
     def _python_page(self):
         page, layout = self._page("1 / 4  Python")
+        self._python_text = self._text(page, "")
+        layout.addWidget(self._python_text)
+        row = pya.QHBoxLayout()
+        choose = pya.QPushButton("Choose another Python…", page)
+        choose.clicked += self._choose_python
+        row.addWidget(choose)
+        row.addStretch(1)
+        layout.addLayout(row)
+        layout.addStretch(1)
+        self._show_python()
+        return page
+
+    def _show_python(self) -> None:
         if self._python is None:
-            text = ("No Python %d.%d–%d.%d on PATH. Install one (python.org, Homebrew, or your "
-                    "distribution's python3.1x package) and restart KLayout."
-                    % (engine.MIN_VERSION + engine.MAX_VERSION))
+            text = ("No Python %d.%d–%d.%d found on PATH or in the usual folders. Install one "
+                    "(python.org, Homebrew, or your distribution's python3.1x package) and restart "
+                    "KLayout, or choose its executable." % (engine.MIN_VERSION + engine.MAX_VERSION))
         else:
             path, (major, minor) = self._python
-            text = ("Python %d.%d found: %s\nThe engine gets its own environment in %s "
+            text = ("Python %d.%d: %s\nThe engine gets its own environment in %s "
                     "(an existing one is replaced)." % (major, minor, path, engine.VENV))
-        layout.addWidget(self._text(page, text))
-        layout.addStretch(1)
-        return page
+        self._python_text.text = text
+
+    @guarded
+    def _choose_python(self) -> None:
+        path = pya.QFileDialog.getOpenFileName(self, "Python %d.%d–%d.%d executable"
+                                               % (engine.MIN_VERSION + engine.MAX_VERSION), "/", "")
+        if not path:
+            return
+        ver = engine.python_version(path)
+        if ver is None or not engine.MIN_VERSION <= ver <= engine.MAX_VERSION:
+            pya.QMessageBox.warning(self, "ALDA Placer", "%s is %s, not Python %d.%d–%d.%d." % (
+                path, "Python %d.%d" % ver if ver else "no Python", *(engine.MIN_VERSION + engine.MAX_VERSION)))
+            return
+        self._python = (path, ver)
+        self._show_python()
+        self._show(0)
 
     def _engine_page(self):
         page, layout = self._page("2 / 4  Engine")
@@ -152,6 +178,11 @@ class SetupDialog(pya.QDialog):
         elif engine_setup.path_rust_works(engine_dir):
             self._temp_rust = False
             text = "Rust found on PATH; it is used, nothing is installed."
+        elif not engine_setup.temporary_rust_possible():
+            self._temp_rust = False
+            linker = "Rust not on PATH"
+            text = ("Rust %s is not installed: install it from rustup.rs to build the native "
+                    "kernels. The engine runs with Python kernels." % engine_setup.pinned_toolchain(engine_dir))
         elif os.path.isdir(engine.RUST):
             self._temp_rust = True
             text = "Rust kept from an earlier setup: %s" % engine.RUST

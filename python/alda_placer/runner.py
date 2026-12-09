@@ -28,7 +28,7 @@ class Process:
         self._proc = subprocess.Popen(
             cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
-            start_new_session=(os.name != "nt"))
+            start_new_session=(os.name != "nt"), **engine.NO_WINDOW)
         self._reader = threading.Thread(target=self._read, daemon=True)
         self._reader.start()
 
@@ -56,8 +56,11 @@ class Process:
         """Kill the process and everything it started (engine warmups are child processes)."""
         if self._proc.poll() is not None:
             return
-        if os.name == "nt":
-            self._proc.kill()
+        if os.name == "nt":     # no process groups: kill the tree (warmup workers) by parent pid
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(self._proc.pid)],
+                           capture_output=True, **engine.NO_WINDOW)
+            if self._proc.poll() is None:
+                self._proc.kill()
         else:
             os.killpg(self._proc.pid, signal.SIGKILL)
 
