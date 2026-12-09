@@ -173,9 +173,9 @@ class SetupDialog(pya.QDialog):
         linker = None if self._prebuilt else engine_setup.linker_error()
         if self._prebuilt:
             self._temp_rust = False
-            text = ("A prebuilt native kernel for this computer comes with engine %s: %s "
-                    "(download < 1 MB, sha256 checked). No compiler is needed."
-                    % (self._status["engine_tag"], self._prebuilt))
+            text = ("Engine %s comes with a prebuilt native kernel for %s (download < 1 MB, "
+                    "sha256 checked). No compiler is needed."
+                    % (self._status["engine_tag"], engine_setup.wheel_label(self._prebuilt)))
         elif not os.path.isdir(os.path.join(engine_dir, "native")):
             self._temp_rust = False
             linker = "this engine has no native/ source"

@@ -71,6 +71,17 @@ def prebuilt_wheel(lock: dict, status: dict) -> Optional[str]:
     return None
 
 
+def wheel_label(name: str) -> str:
+    """Platform of a wheel in words, e.g. 'macOS (Intel and Apple silicon)'."""
+    tag = name[:-len(".whl")].split("-")[-1]
+    if tag.startswith("macosx"):
+        return "macOS (Intel and Apple silicon)" if "universal2" in tag else "macOS"
+    if tag.startswith("win"):
+        return "Windows x64" if "amd64" in tag else "Windows"
+    arch = "ARM (aarch64)" if "aarch64" in tag else "x86_64" if "x86_64" in tag else ""
+    return ("Linux " + arch).strip()
+
+
 def prebuilt_commands(name: str) -> List[Command]:
     """Download (sha256 checked) and install of the prebuilt wheel; no compiler needed."""
     script = os.path.join(os.path.dirname(__file__), "engine_fetch.py")
