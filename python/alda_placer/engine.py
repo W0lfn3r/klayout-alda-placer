@@ -17,7 +17,9 @@ VENV = os.path.join(HOME, "venv")
 RUST = os.path.join(HOME, "rust")
 RUNS = os.path.join(HOME, "runs")
 ENGINES = os.path.join(HOME, "engine")      # one folder per downloaded tag
+PDKS = os.path.join(HOME, "pdk")            # the user's PDK folders <pdk>/{convert,characterize,pdk}.json
 _STATUS = os.path.join(HOME, "engine.json")
+_SETTINGS = os.path.join(HOME, "settings.json")
 LOCK = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "engine.lock"))
 
 
@@ -52,11 +54,39 @@ def load_status() -> dict:
 
 
 def save_status(status: dict) -> None:
+    _save_json(_STATUS, status)
+
+
+def load_settings() -> dict:
+    """The dialog's last inputs ({} before the first save)."""
+    try:
+        with open(_SETTINGS, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def save_settings(settings: dict) -> None:
+    _save_json(_SETTINGS, settings)
+
+
+def _save_json(path: str, data: dict) -> None:
     os.makedirs(HOME, exist_ok=True)
-    tmp = _STATUS + ".tmp"
+    tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(status, f, indent=1)
-    os.replace(tmp, _STATUS)
+        json.dump(data, f, indent=1)
+    os.replace(tmp, path)
+
+
+def engine_env(pdk_root: str, klayout_bin: str) -> dict:
+    """Environment of engine processes: $PDK_ROOT (the installed PDKs) and $KLAYOUT (DRC decks)
+    when given, else as inherited."""
+    env = dict(os.environ)
+    if pdk_root:
+        env["PDK_ROOT"] = pdk_root
+    if klayout_bin and not env.get("KLAYOUT"):
+        env["KLAYOUT"] = klayout_bin
+    return env
 
 
 def main_script(engine_dir: str) -> str:

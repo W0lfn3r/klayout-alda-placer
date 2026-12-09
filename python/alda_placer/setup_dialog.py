@@ -7,6 +7,7 @@ import shlex
 import pya
 
 from alda_placer import engine, engine_setup
+from alda_placer.run_panel import guarded
 from alda_placer.runner import Process
 
 _POLL_MS = 100
@@ -166,15 +167,18 @@ class SetupDialog(pya.QDialog):
 
     # --- actions --------------------------------------------------------------------------
 
+    @guarded
     def _browse(self) -> None:
         path = pya.QFileDialog.getExistingDirectory(self, "ALDA engine folder",
                                                     self._engine_dir.text)
         if path:
             self._engine_dir.text = path
 
+    @guarded
     def _skip_page(self) -> None:
         self._show(self._pages.currentIndex + 1)
 
+    @guarded
     def _run_page(self) -> None:
         index = self._pages.currentIndex
         if index == 0:
@@ -273,6 +277,7 @@ class SetupDialog(pya.QDialog):
             return
         self._timer.start()
 
+    @guarded
     def _poll(self) -> None:
         for line in self._proc.lines():
             self._append(line)
@@ -294,6 +299,7 @@ class SetupDialog(pya.QDialog):
         self._skip.enabled = True
         self._on_done(ok)
 
+    @guarded
     def _kill(self) -> None:
         self._timer.stop()
         if self._proc is not None:

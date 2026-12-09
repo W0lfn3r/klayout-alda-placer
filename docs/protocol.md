@@ -17,8 +17,9 @@ This file holds no copy of it; what the plugin relies on beyond the contract goe
 (`include`, `exclude`: `dir/` = everything below, else a glob whose `*` stays inside one folder).
 Set up engine downloads it with the stdlib only (`python/alda_placer/engine_fetch.py`, run by the
 venv's Python), refuses a wrong sha256, and extracts into `~/.klayout/alda_placer/engine/<tag>/`;
-an existing folder of that tag is used without a download. The download holds no PDK data
-(`WorkDir/pdk/<pdk>/`): PDK folders come from the user (`pdk_root`).
+an existing folder of that tag is used without a download. Of the PDK data only the recipes
+(`WorkDir/pdk/<pdk>/convert.json`) come with it; the PDK tab generates the rest in the user's
+folder `~/.klayout/alda_placer/pdk/<pdk>/`, which every job gets as `pdk_root`.
 
 ## What the plugin relies on
 
@@ -33,5 +34,13 @@ an existing folder of that tag is used without a download. The download holds no
   `elapsed_s × (total − done) / done` for its phase.
 - **End:** exit 0 → the `result` event's paths; 1 → the `error` event's `msg` (traceback in the
   log); 2 → the job was rejected, the argparse message is in the log.
+- **PDK programs:** `<engine>/WorkDir/pdk/pdk_convert.py <user pdk>/convert.json --log …` and
+  `characterize_pdk.py <user pdk>/characterize.json [--dry-run] --models netlist|all
+  [--netlist x.sp] --log …`, same run folders and events; a recipe or spec only in the engine
+  folder is copied to the user's folder first. Environment: `$PDK_ROOT` from the PDK tab,
+  `$KLAYOUT` = this KLayout's executable (for the DRC decks) unless already set.
+- **Netlist read:** the job plus `stop_after: generate`; the report is the `generate` stage's
+  done fields, the Devices table is the 013 JSON of the `result`.
+- **Slots:** every Qt slot catches its exceptions (one escaping a pya slot aborts KLayout).
 - **Cancel:** SIGKILL to the process group (warmup workers included); no event, partial files
   stay in the run folder.

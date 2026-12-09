@@ -62,12 +62,17 @@ class Process:
             os.killpg(self._proc.pid, signal.SIGKILL)
 
 
+def _run_dir() -> str:
+    path = os.path.join(engine.RUNS, datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
+    os.makedirs(path)
+    return path
+
+
 class EngineRun(Process):
     """main.py of an engine folder on one job, in its own run folder under engine.RUNS."""
 
-    def __init__(self, engine_dir: str, job: dict):
-        self.dir = os.path.join(engine.RUNS, datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
-        os.makedirs(self.dir)
+    def __init__(self, engine_dir: str, job: dict, env: Optional[dict] = None):
+        self.dir = _run_dir()
         job_path = os.path.join(self.dir, "job.json")
         # The engine's default output_dir is inside the engine folder; keep outputs per run.
         job = dict(job, output_dir=job.get("output_dir", self.dir))
@@ -76,7 +81,18 @@ class EngineRun(Process):
         self.log_path = os.path.join(self.dir, "run.jsonl")
         # cwd = run folder: relative paths of the job (output_dir, …) land there.
         super().__init__([engine.venv_python(), engine.main_script(engine_dir),
-                          "--job", job_path, "--log", self.log_path], cwd=self.dir)
+                          "--job", job_path, "--log", self.log_path], cwd=self.dir, env=env)
+
+
+class ScriptRun(Process):
+    """An engine program with command-line arguments (characterize_pdk.py, pdk_convert.py),
+    `--log` into its own run folder."""
+
+    def __init__(self, engine_dir: str, script: str, args: List[str], env: Optional[dict] = None):
+        self.dir = _run_dir()
+        self.log_path = os.path.join(self.dir, "run.jsonl")
+        super().__init__([engine.venv_python(), os.path.join(engine_dir, *script.split("/"))]
+                         + list(args) + ["--log", self.log_path], cwd=self.dir, env=env)
 
 
 def parse(line: str) -> Optional[dict]:

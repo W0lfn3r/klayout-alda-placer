@@ -33,8 +33,23 @@ found on `PATH`, downloads the engine release pinned in `engine.lock` into
 `~/.klayout/alda_placer/engine/<tag>/` (sha256 checked; or uses a local `ALDA_placementOptimizer`
 checkout, for development), installs its packages, and optionally builds
 the native kernel (Rust from `PATH`, or a temporary one in `~/.klayout/alda_placer/rust/`).
-Then **Run** starts the job shown (default: a random gpdk090 netlist), **Cancel** stops it;
-each run gets a folder in `~/.klayout/alda_placer/runs/`.
+
+**Netlist** tab: SPICE netlist, top subckt (the list fills after a read; empty = the last
+`.subckt`), parameter JSON files. **Read netlist** runs the engine up to device generation and
+reports the PDK, top, devices → blocks, netlist dummies and models; **Devices** then lists the
+blocks (sortable), their groups, the netlist dummies and dropped devices.
+
+**PDK** tab: the PDK (or auto from the netlist's models) and the PDK root (`$PDK_ROOT`, the
+installed PDK: PCells, DRC decks, SPICE libraries). Its files live in
+`~/.klayout/alda_placer/pdk/<pdk>/`: **Convert recipe** turns the recipe shipped with the engine
+(`convert.json`) into `characterize.json`; **Check** says what an extraction would measure and
+about how long (netlist only vs all models); **Extract rules** measures them into `pdk.json`
+(netlist only: appended, a few minutes; all models: ~20 min). gpdk090 is built in and needs none.
+
+**Run** tab: **Run** starts the job — its placer keys as shown (default: a random gpdk090
+netlist when no netlist is set), netlist / top / parameters / PDK from their tabs; **Cancel**
+stops it. Each engine call gets a folder in `~/.klayout/alda_placer/runs/`; the inputs are kept in
+`~/.klayout/alda_placer/settings.json`.
 
 ## Repository layout
 
@@ -43,7 +58,7 @@ each run gets a folder in `~/.klayout/alda_placer/runs/`.
 | `grain.xml` | Salt package description (name, version, download URL) |
 | `pymacros/alda_placer_autorun.lym` | runs at KLayout start: adds `python/` to the import path, installs the menu entry |
 | `engine.lock` | engine release the plugin runs: ALDA repo, tag, sha256 of its tarball, paths extracted |
-| `python/alda_placer/` | KLayout-side code (menu, dialog, engine setup, runner); kept compatible with Python 3.9 |
+| `python/alda_placer/` | KLayout-side code (menu, dialog and tabs, engine setup, runner, PDK folders); kept compatible with Python 3.9 |
 
 ## Development
 
