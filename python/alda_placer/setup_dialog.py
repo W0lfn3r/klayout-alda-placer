@@ -56,12 +56,12 @@ class SetupDialog(pya.QDialog):
         opt.addLayout(row)
         self._download = pya.QRadioButton("Download the engine release %s (recommended)" % self._lock["tag"],
                                           self._options)
-        local = pya.QRadioButton("Use a local engine folder (development checkout):", self._options)
+        self._local = pya.QRadioButton("Use a local engine folder (development checkout):", self._options)
         self._download.checked = self._status.get("engine_tag", "") is not None
-        local.checked = not self._download.checked
+        self._local.checked = not self._download.checked
         self._download.toggled += self._option_changed
         opt.addWidget(self._download)
-        opt.addWidget(local)
+        opt.addWidget(self._local)
         row = pya.QHBoxLayout()
         local_dir = self._status.get("engine_dir", "") if self._status.get("engine_tag", "") is None else ""
         self._engine_dir = pya.QLineEdit(local_dir, self._options)

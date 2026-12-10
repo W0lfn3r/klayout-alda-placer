@@ -88,15 +88,15 @@ class LogWindow(pya.QDialog):
         self._open_dir = pya.QPushButton("Open folder", self)
         self._open_dir.toolTip = "the folder of this run: job, log, results"
         self._open_dir.clicked += self._show_dir
-        copy = pya.QPushButton("Copy path", self)
-        copy.clicked += self._copy_path
-        self._buttons = (self._open_file, self._open_dir, copy)
-        close = pya.QPushButton("Close", self)
-        close.clicked += lambda: self.hide()     # clicked(checked): hide() takes none
+        self._copy = pya.QPushButton("Copy path", self)
+        self._copy.clicked += self._copy_path
+        self._buttons = (self._open_file, self._open_dir, self._copy)
+        self._close = pya.QPushButton("Close", self)
+        self._close.clicked += lambda: self.hide()     # clicked(checked): hide() takes none
         for b in self._buttons:
             row.addWidget(b)
         row.addStretch(1)
-        row.addWidget(close)
+        row.addWidget(self._close)
         layout.addLayout(row)
         self._enable()
 

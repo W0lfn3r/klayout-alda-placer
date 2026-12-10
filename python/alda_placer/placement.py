@@ -65,10 +65,10 @@ class PlacementStep(pya.QGroupBox):
         self._quality[1].toolTip = "ILP up to 5 s per sub-model, 3 % gap, 8 warmups"
         self._quality[2].toolTip = "ILP up to 30 s per sub-model, 1 % gap, 8 warmups"
         row.addStretch(1)
-        more = pya.QPushButton("Advanced…", self)
-        more.toolTip = "algorithm, seed, cost weights, solver, symmetry, extra job keys"
-        more.clicked += self._open_advanced
-        row.addWidget(more)
+        self.advanced_button = pya.QPushButton("Advanced…", self)
+        self.advanced_button.toolTip = "algorithm, seed, cost weights, solver, symmetry, extra job keys"
+        self.advanced_button.clicked += self._open_advanced
+        row.addWidget(self.advanced_button)
         layout.addLayout(row)
         self.gds = pya.QCheckBox("Write a GDS and open it in a new view", self)
         self.gds.checked = s.get("gds", True)
@@ -143,12 +143,12 @@ class PlacementStep(pya.QGroupBox):
         self.extra = pya.QPlainTextEdit(settings.get("extra_job") or "{}", self._dialog)
         self.extra.setMaximumHeight(60)
         box.addWidget(self.extra)
-        ok = pya.QPushButton("OK", self._dialog)
-        ok.default = True
-        ok.clicked += lambda: self._dialog.accept()     # clicked(checked): accept() takes none
+        self.ok_button = pya.QPushButton("OK", self._dialog)
+        self.ok_button.default = True
+        self.ok_button.clicked += lambda: self._dialog.accept()     # clicked(checked): accept() takes none
         row = pya.QHBoxLayout()
         row.addStretch(1)
-        row.addWidget(ok)
+        row.addWidget(self.ok_button)
         box.addLayout(row)
 
         self._rounds, self._blocks, self._native = 1, 0, False

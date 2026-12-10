@@ -106,7 +106,8 @@ class NetlistStep(pya.QGroupBox):
         form.addRow("Parameter files:", params_box)
 
         row = pya.QHBoxLayout()
-        row.addWidget(_fold_button(self, "Options", self._options))
+        self.options_button = _fold_button(self, "Options", self._options)
+        row.addWidget(self.options_button)
         row.addStretch(1)
         self.read_button = pya.QPushButton("Read again", self)
         self.read_button.toolTip = "read the netlist again (after editing it or the options)"

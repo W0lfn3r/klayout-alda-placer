@@ -143,6 +143,8 @@ result.
 | `pymacros/alda_placer_autorun.lym` | runs at KLayout start: adds `python/` to the import path, installs the menu entry |
 | `engine.lock` | engine release the plugin runs: ALDA repo, tag, sha256 of its tarball, paths extracted, sha256 of the prebuilt `alda_native` wheels |
 | `tools/pin_engine.py` | writes a new engine tag and its hashes into `engine.lock` |
+| `tools/ui_check.py` | click-through test of the placer and engine windows inside KLayout, with a scripted fake engine (`klayout -nc -rx -r tools/ui_check.py`; exit 0 = all passed; touches none of your settings) |
+| `docs/ui_flow.gv` | Graphviz map of every button and pop-up: what it runs and which window it opens |
 | `python/alda_placer/` | KLayout-side code (menu, placer window and its steps, engine setup, runner, PDK folders); kept compatible with Python 3.9 |
 
 ## Development

@@ -39,14 +39,14 @@ class PlacerDialog(pya.QDialog):
         layout.addWidget(self.panel)
 
         row = pya.QHBoxLayout()
-        engine_button = pya.QPushButton("Engine…", self)
-        engine_button.toolTip = "the placement engine: version, reinstall"
-        engine_button.clicked += self._open_setup
-        row.addWidget(engine_button)
-        log_button = pya.QPushButton("Log…", self)
-        log_button.toolTip = "the log of the last run in its own window, with its file and folder"
-        log_button.clicked += self.panel.show_log
-        row.addWidget(log_button)
+        self._engine_button = pya.QPushButton("Engine…", self)
+        self._engine_button.toolTip = "the placement engine: version, reinstall (not while something runs)"
+        self._engine_button.clicked += self._open_setup
+        row.addWidget(self._engine_button)
+        self._log_button = pya.QPushButton("Log…", self)
+        self._log_button.toolTip = "the log of the last run in its own window, with its file and folder"
+        self._log_button.clicked += self.panel.show_log
+        row.addWidget(self._log_button)
         row.addStretch(1)
         self._hint = pya.QLabel("", self)
         row.addWidget(self._hint)
@@ -55,9 +55,9 @@ class PlacerDialog(pya.QDialog):
         self._place.minimumWidth = 110
         self._place.clicked += self._start
         row.addWidget(self._place)
-        close = pya.QPushButton("Close", self)
-        close.clicked += lambda: self.accept()     # clicked(checked): accept() takes no argument
-        row.addWidget(close)
+        self._close_button = pya.QPushButton("Close", self)
+        self._close_button.clicked += lambda: self.accept()     # clicked(checked): accept() takes none
+        row.addWidget(self._close_button)
         layout.addLayout(row)
 
         self._devices = DevicesWindow(self)
@@ -125,6 +125,7 @@ class PlacerDialog(pya.QDialog):
         else:
             hint = ""
         self._hint.text = hint
+        self._engine_button.enabled = idle
         self._place.enabled = idle and ready and not self.rules_needed
 
     def netlist_read(self, path) -> None:
