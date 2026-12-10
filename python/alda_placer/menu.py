@@ -1,6 +1,8 @@
 """Tools menu entry and toolbar button that open the placer dialog."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pya
 
 _ACTION = None      # keeps the action alive; KLayout holds only a weak reference
@@ -15,6 +17,7 @@ def install() -> None:
     _ACTION = pya.Action()
     _ACTION.title = "ALDA Placer…"
     _ACTION.tool_tip = "Place a netlist's devices DRC-clean"
+    _ACTION.icon = str(Path(__file__).with_name("icon.png"))
     _ACTION.on_triggered += _open_dialog
     menu = mw.menu()
     menu.insert_separator("tools_menu.end", "alda_placer_sep")
