@@ -41,7 +41,7 @@ class PlacerDialog(pya.QDialog):
         self._tabs.setCurrentIndex(0 if engine.engine_current(engine.load_status()) else 4)
         layout.addWidget(self._tabs)
         close = pya.QPushButton("Close", self)
-        close.clicked += self.accept
+        close.clicked += lambda: self.accept()     # clicked(checked): accept() takes no argument
         layout.addWidget(close)
         self.finished += self._on_finished
         self.changed()                  # Run / Read enabled only once the engine is set up

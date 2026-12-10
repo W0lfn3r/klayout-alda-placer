@@ -46,7 +46,7 @@ class SetupDialog(pya.QDialog):
         self._next = pya.QPushButton(self)
         self._next.clicked += self._run_page
         self._cancel = pya.QPushButton("Cancel", self)
-        self._cancel.clicked += self.reject
+        self._cancel.clicked += lambda: self.reject()   # clicked(checked): reject() takes none
         buttons.addStretch(1)
         for b in (self._skip, self._next, self._cancel):
             buttons.addWidget(b)
