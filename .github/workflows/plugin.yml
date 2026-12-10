@@ -6,6 +6,7 @@ name: Plugin check (Linux, Windows, macOS)
 
 on:
   push:
+    branches: ["**"]    # not on tags: the branch push of the same commit already ran
   pull_request:
   workflow_dispatch:
 

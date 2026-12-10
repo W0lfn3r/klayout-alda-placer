@@ -22,13 +22,22 @@ _AUTO = "(auto from the netlist)"
 _label = wrapping_label
 
 
-def _path_row(parent, edit: pya.QLineEdit, on_browse) -> pya.QHBoxLayout:
-    row = pya.QHBoxLayout()
+def _row_widget(parent) -> tuple:
+    """A widget holding an HBox, for QFormLayout.addRow: a bare layout passed there is not kept by
+    pya, so its widgets lost their place and piled up in the tab's top-left corner."""
+    box = pya.QWidget(parent)
+    row = pya.QHBoxLayout(box)
+    row.setContentsMargins(0, 0, 0, 0)
+    return box, row
+
+
+def _path_row(parent, edit: pya.QLineEdit, on_browse) -> pya.QWidget:
+    box, row = _row_widget(parent)
     row.addWidget(edit, 1)
-    browse = pya.QPushButton("Browse…", parent)
+    browse = pya.QPushButton("Browse…", box)
     browse.clicked += on_browse
     row.addWidget(browse)
-    return row
+    return box
 
 
 def result_of(events: list) -> dict:
@@ -64,12 +73,13 @@ class NetlistTab(pya.QWidget):
         self.params = pya.QPlainTextEdit("\n".join(s.get("params", [])), self)
         self.params.setMaximumHeight(60)
         self.params.toolTip = "JSON files of design parameter values, one path per line (later files win)"
-        params_row = pya.QHBoxLayout()
+        params_box, params_row = _row_widget(self)
         params_row.addWidget(self.params, 1)
-        add = pya.QPushButton("Add…", self)
+        add = pya.QPushButton("Add…", params_box)
+        add.toolTip = "add a parameter JSON file (the netlist itself is chosen with Browse… above)"
         add.clicked += self._add_params
         params_row.addWidget(add, 0, pya.Qt.AlignTop)
-        form.addRow("Parameter files:", params_row)
+        form.addRow("Parameter files:", params_box)
         layout.addLayout(form)
         row = pya.QHBoxLayout()
         self.read_button = pya.QPushButton("Read netlist", self)
