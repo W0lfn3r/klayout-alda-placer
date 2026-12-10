@@ -4,7 +4,7 @@ Analog device placement inside KLayout: SPICE netlist + PDK in, a DRC-clean plac
 opened as a layout you can adjust and ship. Every instance carries its name, model, sizes and
 terminal nets.
 
-> **Status: 0.3.1** (0.3.0 dialog layout and Close fixed). Prebuilt native kernels: setup needs no Rust or compiler on Linux
+> **Status: 0.4.0** (simpler placer window: three steps, engine setup only when needed, log window). Prebuilt native kernels: setup needs no Rust or compiler on Linux
 > x86_64/aarch64, Windows x64 and macOS. Tested with sky130 on Linux (IIC-OSIC-TOOLS container)
 > and macOS (Apple silicon). Windows x64: engine setup, a placement and Cancel pass in CI; the
 > dialog itself is not yet tried there. See *Limits* below.
