@@ -12,7 +12,7 @@ terminal nets.
 ## Install
 
 Requirements:
-- **KLayout ≥ 0.28** with Qt bindings (the default builds); its own Python ≥ 3.9 runs the dialog.
+- **KLayout ≥ 0.28.13** with Qt bindings (the default builds; 0.28.13 is the first that installs Salt packages from GitHub); its own Python ≥ 3.9 runs the dialog.
 - **Python 3.12–3.13** for the placement engine (KLayout's own Python may be older). Found on
   `PATH` and in the usual folders (Homebrew, python.org, pyenv, `~/.local/bin`), or chosen in the
   setup wizard. Debian/Ubuntu: also `python3.1x-venv`.
