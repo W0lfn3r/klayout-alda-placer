@@ -1,8 +1,11 @@
-"""Progress, phase / ETA, log and Cancel of one engine process at a time (Run, Netlist, PDK tabs)."""
+"""Progress, phase / ETA, log and Cancel of one engine process at a time: the status area at the
+bottom of the placer window. Progress bar and Cancel show only while a process runs; the log is a
+separate window (the Log… button) that also writes each run's log.txt into its run folder."""
 from __future__ import annotations
 
 import functools
 import inspect
+import os
 import sys
 import traceback
 
@@ -53,11 +56,109 @@ def wrapping_label(text: str, parent) -> pya.QLabel:
     return label
 
 
+def form_layout(parent=None) -> pya.QFormLayout:
+    """A form with labels on the left and fields that take the width (macOS centres both)."""
+    form = pya.QFormLayout(parent) if parent is not None else pya.QFormLayout()
+    form.fieldGrowthPolicy = pya.QFormLayout.AllNonFixedFieldsGrow
+    form.labelAlignment = pya.Qt.AlignLeft | pya.Qt.AlignVCenter
+    form.formAlignment = pya.Qt.AlignLeft | pya.Qt.AlignTop
+    return form
+
+
+class LogWindow(pya.QDialog):
+    """The log in its own window (not modal). Every line also goes to a text file (set_file), which
+    Open log file / Open folder show in the system's own programs, so anyone can find it later."""
+
+    def __init__(self, parent=None, title: str = "ALDA Placer: log"):
+        super().__init__(parent)
+        self.windowTitle = title
+        self.resize(760, 460)
+        self._path = ""
+        self._file = None
+        layout = pya.QVBoxLayout(self)
+        self._where = wrapping_label("No log file yet: it is written once something runs.", self)
+        layout.addWidget(self._where)
+        self._text = pya.QPlainTextEdit(self)
+        self._text.readOnly = True
+        layout.addWidget(self._text, 1)
+        row = pya.QHBoxLayout()
+        self._open_file = pya.QPushButton("Open log file", self)
+        self._open_file.toolTip = "open log.txt in the system's text editor"
+        self._open_file.clicked += self._show_file
+        self._open_dir = pya.QPushButton("Open folder", self)
+        self._open_dir.toolTip = "the folder of this run: job, log, results"
+        self._open_dir.clicked += self._show_dir
+        copy = pya.QPushButton("Copy path", self)
+        copy.clicked += self._copy_path
+        self._buttons = (self._open_file, self._open_dir, copy)
+        close = pya.QPushButton("Close", self)
+        close.clicked += lambda: self.hide()     # clicked(checked): hide() takes none
+        for b in self._buttons:
+            row.addWidget(b)
+        row.addStretch(1)
+        row.addWidget(close)
+        layout.addLayout(row)
+        self._enable()
+
+    def set_file(self, path: str, mode: str = "a") -> None:
+        """Lines from now on also go to path (its folder is created); mode "a" shows what the file
+        already holds, "w" starts it empty."""
+        self.close_file()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if mode == "a" and os.path.isfile(path):
+            with open(path, encoding="utf-8", errors="replace") as f:
+                self._text.setPlainText(f.read().rstrip("\n"))
+        self._file = open(path, mode, encoding="utf-8", buffering=1)
+        self._path = path
+        self._where.text = "Log file: %s" % path
+        self._enable()
+
+    def close_file(self) -> None:
+        if self._file is not None:
+            self._file.close()
+            self._file = None
+
+    def append(self, text: str) -> None:
+        self._text.appendPlainText(text)
+        if self._file is not None:
+            self._file.write(text + "\n")
+
+    def clear(self) -> None:
+        self._text.clear()
+
+    def popup(self) -> None:
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _enable(self) -> None:
+        for b in self._buttons:
+            b.enabled = bool(self._path)
+
+    @guarded
+    def _show_file(self) -> None:
+        _open_path(self._path)
+
+    @guarded
+    def _show_dir(self) -> None:
+        _open_path(os.path.dirname(self._path))
+
+    @guarded
+    def _copy_path(self) -> None:
+        pya.QApplication.clipboard().setText(self._path)
+
+
+def _open_path(path: str) -> None:
+    """A file or folder in the system's own program (text editor, Finder / Explorer / file manager)."""
+    if path and os.path.exists(path):
+        pya.QDesktopServices.openUrl(pya.QUrl.fromLocalFile(path))
+
+
 class RunPanel(pya.QWidget):
     """start(run, on_done): shows the run's events; on_done(code, events) when it has ended
     (code < 0: cancelled). The caller reads what it needs (result, stage fields) from events."""
 
-    def __init__(self, parent=None, log_lines: int = 0):
+    def __init__(self, parent=None):
         super().__init__(parent)
         self._run = None
         self._events = []
@@ -71,36 +172,43 @@ class RunPanel(pya.QWidget):
         self._phase = wrapping_label("", self)
         self._cancel = pya.QPushButton("Cancel", self)
         self._cancel.clicked += self.cancel
-        self._cancel.enabled = False
+        self._cancel.visible = False
         row.addWidget(self._phase, 1)
         row.addWidget(self._cancel)
         layout.addLayout(row)
         self._bar = pya.QProgressBar(self)
         self._bar.setRange(0, 1)
+        self._bar.visible = False
         layout.addWidget(self._bar)
-        self._log = pya.QPlainTextEdit(self)
-        self._log.readOnly = True
-        if log_lines:
-            self._log.setMaximumHeight(log_lines * self._log.fontMetrics().height() + 12)
-        layout.addWidget(self._log, 1)
+        self.log = LogWindow(self.window())
+
+    @guarded
+    def show_log(self) -> None:
+        self.log.popup()
 
     def busy(self) -> bool:
         return self._run is not None
 
     def start(self, run, on_done) -> None:
         self._run, self._events, self._on_done = run, [], on_done
-        self._log.appendPlainText("Run folder: %s" % run.dir)
-        self._phase.text = "starting…"
+        self.log.set_file(os.path.join(run.dir, "log.txt"))
+        self.say("Run folder: %s" % run.dir)
+        self._phase.text = "Starting…"
         self._bar.setRange(0, 0)
-        self._cancel.enabled = True
+        self._bar.visible = True
+        self._cancel.visible = True
         self._timer.start()
 
     def clear(self) -> None:
-        self._log.clear()
+        self.log.clear()
         self._phase.text = ""
 
+    def note(self, text: str) -> None:
+        """The one-line status (idle hints, last outcome)."""
+        self._phase.text = text
+
     def say(self, text: str) -> None:
-        self._log.appendPlainText(text)
+        self.log.append(text)
 
     @guarded
     def cancel(self) -> None:
@@ -114,6 +222,8 @@ class RunPanel(pya.QWidget):
         if self._run is not None:
             self._run.cancel()
             self._run = None
+        self.log.close_file()
+        self.log.hide()
 
     def _poll(self) -> None:
         # An exception escaping a Qt timer slot aborts KLayout (signal 6): never let one out.
@@ -122,8 +232,9 @@ class RunPanel(pya.QWidget):
         except Exception:
             self._timer.stop()
             self._run, self._on_done = None, None
-            self._cancel.enabled = False
-            self._phase.text = "internal error (see the log)"
+            self._cancel.visible = False
+            self._bar.visible = False
+            self._phase.text = "⚠ Internal error: see Log…"
             self.say(traceback.format_exc())
 
     def _poll_once(self) -> None:
@@ -138,21 +249,21 @@ class RunPanel(pya.QWidget):
         if code is None:
             return
         self._timer.stop()
-        self._bar.setRange(0, 1)
-        self._bar.value = 1 if code == 0 else 0
+        self._bar.visible = False
         if code == 0:
-            self._phase.text = "done"
+            self._phase.text = "✓ Done"
         elif code == 2:
-            self._phase.text = "rejected by the engine (exit 2, see the log)"
+            self._phase.text = "⚠ Rejected by the engine: see Log…"
         elif code < 0:
-            self._phase.text = "cancelled"
+            self._phase.text = "Cancelled"
         else:
             errors = [e["msg"] for e in self._events if e["event"] == "error"]
             first = errors[-1].splitlines()[0] if errors else ""
-            self._phase.text = ("failed: %s" % (first[:_PHASE_CHARS] + ("…" if len(first) > _PHASE_CHARS else ""))
-                                if errors else "failed (exit %d)" % code)
+            self._phase.text = ("⚠ Failed: %s" % (first[:_PHASE_CHARS] + ("…" if len(first) > _PHASE_CHARS else ""))
+                                if errors else "⚠ Failed (exit %d): see Log…" % code)
+        self.say("— %s" % self._phase.text)
         self._run = None
-        self._cancel.enabled = False
+        self._cancel.visible = False
         on_done, self._on_done = self._on_done, None
         on_done(code, self._events)
 
@@ -160,7 +271,7 @@ class RunPanel(pya.QWidget):
         kind = ev["event"]
         if kind == "stage":
             if ev["status"] == "start":
-                self._phase.text = ev["name"] + "…"
+                self._phase.text = "Running: %s…" % ev["name"]
                 self._bar.setRange(0, 0)
             elif ev["status"] == "done":
                 self.say("%s done in %.1f s" % (ev["name"], ev["elapsed_s"]))
