@@ -1,4 +1,9 @@
-"""Set up engine: wizard with one page per step (Python, engine, native kernel, summary), log below."""
+"""Engine setup: one page, one Install button. Opens by itself from the placer window when the
+engine is missing or this plugin pins another engine release (engine.lock), so a user sees it
+once per engine release. Steps run one after another: Python environment (kept when it is still
+the chosen Python), engine download and packages, native kernel (optional; a failure there only
+means Python kernels). Choices (another Python, a local engine folder, a temporary Rust) are under
+Options; the log is folded away."""
 from __future__ import annotations
 
 import os
@@ -7,91 +12,175 @@ import shlex
 import pya
 
 from alda_placer import engine, engine_setup
-from alda_placer.run_panel import guarded
+from alda_placer.run_panel import LogWindow, guarded, wrapping_label
 from alda_placer.runner import Process
 
 _POLL_MS = 100
+_LOG = os.path.join(engine.HOME, "setup.log")
 
 
 class SetupDialog(pya.QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.windowTitle = "ALDA Placer: set up engine"
-        self.resize(720, 520)
+        self.windowTitle = "ALDA Placer: engine"
+        self.resize(620, 300)
         self._status = engine.load_status()
+        self._lock = engine.load_lock()
         self._python = engine.find_python()
+        self._steps = []                # (title, commands, on_done) still to run
         self._commands = []
         self._proc = None
         self._on_done = None
         self._temp_rust = False
-        self._prebuilt = None           # wheel file name from engine.lock when one fits
+        self._rust_before = os.path.isdir(engine.RUST)
         self._timer = pya.QTimer(self)
         self._timer.interval = _POLL_MS
         self._timer.timeout += self._poll
 
         layout = pya.QVBoxLayout(self)
-        self._pages = pya.QStackedWidget(self)
-        self._pages.addWidget(self._python_page())
-        self._pages.addWidget(self._engine_page())
-        self._pages.addWidget(self._native_page())
-        self._pages.addWidget(self._summary_page())
-        layout.addWidget(self._pages)
-        self._log = pya.QPlainTextEdit(self)
-        self._log.readOnly = True
-        layout.addWidget(self._log, 1)
-        buttons = pya.QHBoxLayout()
-        self._skip = pya.QPushButton("Skip", self)
-        self._skip.clicked += self._skip_page
-        self._next = pya.QPushButton(self)
-        self._next.clicked += self._run_page
-        self._cancel = pya.QPushButton("Cancel", self)
-        self._cancel.clicked += lambda: self.reject()   # clicked(checked): reject() takes none
-        buttons.addStretch(1)
-        for b in (self._skip, self._next, self._cancel):
-            buttons.addWidget(b)
-        layout.addLayout(buttons)
-        self.rejected += self._kill
-        self._show(0)
-
-    # --- pages ----------------------------------------------------------------------------
-
-    def _page(self, title: str):
-        page = pya.QWidget(self)
-        layout = pya.QVBoxLayout(page)
-        head = pya.QLabel("<b>%s</b>" % title, page)
+        head = wrapping_label(self._headline(), self)
+        head.textFormat = pya.Qt.RichText
         layout.addWidget(head)
-        return page, layout
+        self._plan = wrapping_label("", self)
+        layout.addWidget(self._plan)
 
-    def _text(self, parent, text: str = "") -> pya.QLabel:
-        label = pya.QLabel(text, parent)
-        label.wordWrap = True
-        return label
-
-    def _python_page(self):
-        page, layout = self._page("1 / 4  Python")
-        self._python_text = self._text(page, "")
-        layout.addWidget(self._python_text)
-        row = pya.QHBoxLayout()
-        choose = pya.QPushButton("Choose another Python…", page)
+        self._options = pya.QWidget(self)
+        opt = pya.QVBoxLayout(self._options)
+        opt.setContentsMargins(12, 0, 0, 0)
+        choose = pya.QPushButton("Use another Python…", self._options)
         choose.clicked += self._choose_python
+        row = pya.QHBoxLayout()
         row.addWidget(choose)
         row.addStretch(1)
-        layout.addLayout(row)
-        layout.addStretch(1)
-        self._show_python()
-        return page
+        opt.addLayout(row)
+        self._download = pya.QRadioButton("Download the engine release %s (recommended)" % self._lock["tag"],
+                                          self._options)
+        self._local = pya.QRadioButton("Use a local engine folder (development checkout):", self._options)
+        self._download.checked = self._status.get("engine_tag", "") is not None
+        self._local.checked = not self._download.checked
+        self._download.toggled += self._option_changed
+        opt.addWidget(self._download)
+        opt.addWidget(self._local)
+        row = pya.QHBoxLayout()
+        local_dir = self._status.get("engine_dir", "") if self._status.get("engine_tag", "") is None else ""
+        self._engine_dir = pya.QLineEdit(local_dir, self._options)
+        browse = pya.QPushButton("Browse…", self._options)
+        browse.clicked += self._browse
+        row.addWidget(self._engine_dir, 1)
+        row.addWidget(browse)
+        opt.addLayout(row)
+        self._native = pya.QCheckBox("Install the native kernel (faster, same results)", self._options)
+        self._native.checked = True
+        self._native.toggled += self._option_changed
+        opt.addWidget(self._native)
+        self._allow_rust = pya.QCheckBox("Without a prebuilt kernel: build it with a temporary Rust "
+                                         "(~300 MB download, removed afterwards)", self._options)
+        self._allow_rust.checked = self._rust_before
+        self._allow_rust.toggled += self._option_changed
+        opt.addWidget(self._allow_rust)
+        self._options.visible = False
+        fold = pya.QPushButton("Options ▸", self)
+        fold.checkable = True
+        fold.toggled += self._fold_options
+        self._fold = fold
 
-    def _show_python(self) -> None:
+        self._phase = wrapping_label("", self)
+        self._bar = pya.QProgressBar(self)
+        self._bar.setRange(0, 0)
+        self._bar.visible = False
+        self._log = LogWindow(self, "ALDA Placer: engine setup log")
+        if os.path.isfile(_LOG):
+            self._log.set_file(_LOG)        # the last setup's log, until Install starts a new one
+        self._log_button = pya.QPushButton("Log…", self)
+        self._log_button.clicked += self._show_log
+
+        row = pya.QHBoxLayout()
+        row.addWidget(fold)
+        row.addStretch(1)
+        row.addWidget(self._log_button)
+        layout.addLayout(row)
+        layout.addWidget(self._options)
+        layout.addWidget(self._phase)
+        layout.addWidget(self._bar)
+
+        buttons = pya.QHBoxLayout()
+        buttons.addStretch(1)
+        self._later = pya.QPushButton("Later" if not self._ready() else "Close", self)
+        self._later.clicked += lambda: self.reject()   # clicked(checked): reject() takes none
+        self._install = pya.QPushButton(self)
+        self._install.default = True
+        self._install.clicked += self._install_clicked
+        buttons.addWidget(self._later)
+        buttons.addWidget(self._install)
+        layout.addLayout(buttons)
+        self.rejected += self._kill
+        self.finished += self._closed
+        self._install.text = "Reinstall" if self._ready() else "Install"
+        self._show_plan()
+
+    # --- texts ----------------------------------------------------------------------------
+
+    def _ready(self) -> bool:
+        return engine.engine_current(self._status) and os.path.isfile(engine.venv_python())
+
+    def _headline(self) -> str:
+        tag, installed = self._lock["tag"], self._status.get("engine_tag")
+        if self._ready():
+            what = "release %s" % installed if installed else "local folder %s" % self._status.get("engine_dir")
+            return ("<b>The engine is installed and up to date</b> (%s, %s kernels).<br>"
+                    "Reinstall only to repair it or to change the options." % (
+                        what, "native" if self._status.get("native") else "Python"))
+        if self._status.get("engine_installed") and installed:
+            return ("<b>A new engine release: %s</b> (installed: %s).<br>This plugin version needs it; "
+                    "install it to continue." % (tag, installed))
+        return ("<b>ALDA Placer needs its placement engine.</b><br>Install it once; this window comes "
+                "back only when a plugin update brings a new engine release.")
+
+    @guarded
+    def _option_changed(self, _on) -> None:
+        self._show_plan()
+
+    def _show_plan(self) -> None:
+        lines = []
         if self._python is None:
-            text = ("No Python %d.%d–%d.%d found on PATH or in the usual folders. Install one "
-                    "(python.org, Homebrew, or your distribution's python3.1x package) and restart "
-                    "KLayout, or choose its executable." % (engine.MIN_VERSION + engine.MAX_VERSION))
+            lines.append("⚠ No Python %d.%d–%d.%d found. Install one (python.org, Homebrew, or your "
+                         "distribution's python3.1x package) and restart KLayout, or choose it under "
+                         "Options." % (engine.MIN_VERSION + engine.MAX_VERSION))
         else:
-            path, (major, minor) = self._python
-            text = ("Python %d.%d: %s\nThe engine gets its own environment in %s "
-                    "(an existing one is replaced)." % (major, minor, path, engine.VENV))
-        self._python_text.text = text
+            path, ver = self._python
+            lines.append("• Python %d.%d (%s): its own environment in %s" % (ver + (path, engine.VENV)))
+        if self._download.checked:
+            lines.append("• Engine %s: download (~2 MB, checked) and its packages (~600 MB, a few minutes)"
+                         % self._lock["tag"])
+        else:
+            lines.append("• Engine from %s and its packages" % (self._engine_dir.text.strip() or "(choose a folder)"))
+        wheel = self._wheel()
+        if not self._native.checked:
+            lines.append("• Native kernel: skipped (Python kernels)")
+        elif wheel:
+            lines.append("• Native kernel: prebuilt for %s (< 1 MB, no compiler)" % engine_setup.wheel_label(wheel))
+        else:
+            lines.append("• Native kernel: built if Rust is available%s, else Python kernels"
+                         % (" (temporary Rust allowed)" if self._allow_rust.checked else ""))
+        self._plan.text = "\n".join(lines)
+        self._install.enabled = self._python is not None and self._proc is None
+        self._allow_rust.visible = self._native.checked and not wheel
+
+    def _wheel(self):
+        tag = self._lock["tag"] if self._download.checked else None
+        return engine_setup.prebuilt_wheel(self._lock, {"engine_tag": tag})
+
+    @guarded
+    def _fold_options(self, on) -> None:
+        self._options.visible = on
+        self._fold.text = "Options ▾" if on else "Options ▸"
+
+    @guarded
+    def _show_log(self) -> None:
+        self._log.popup()
+
+    # --- choices --------------------------------------------------------------------------
 
     @guarded
     def _choose_python(self) -> None:
@@ -105,211 +194,135 @@ class SetupDialog(pya.QDialog):
                 path, "Python %d.%d" % ver if ver else "no Python", *(engine.MIN_VERSION + engine.MAX_VERSION)))
             return
         self._python = (path, ver)
-        self._show_python()
-        self._show(0)
-
-    def _engine_page(self):
-        page, layout = self._page("2 / 4  Engine")
-        lock = engine.load_lock()
-        self._download = pya.QRadioButton(
-            "Download the pinned engine %s from github.com/%s (~2 MB, sha256 checked) into %s"
-            % (lock["tag"], lock["repo"], os.path.join(engine.ENGINES, lock["tag"])), page)
-        local = pya.QRadioButton("Use a local engine folder (development: an ALDA checkout "
-                                 "with WorkDir/scripts/main.py and requirements.txt)", page)
-        self._download.checked = self._status.get("engine_tag", "") is not None
-        local.checked = not self._download.checked
-        layout.addWidget(self._download)
-        layout.addWidget(local)
-        layout.addWidget(self._text(page, "The engine's packages are then installed into the "
-                                          "environment."))
-        row = pya.QHBoxLayout()
-        local_dir = self._status.get("engine_dir", "") if self._status.get("engine_tag") is None \
-            else ""
-        self._engine_dir = pya.QLineEdit(local_dir, page)
-        browse = pya.QPushButton("Browse…", page)
-        browse.clicked += self._browse
-        row.addWidget(self._engine_dir, 1)
-        row.addWidget(browse)
-        layout.addLayout(row)
-        layout.addStretch(1)
-        return page
-
-    def _native_page(self):
-        page, layout = self._page("3 / 4  Native kernel (optional)")
-        self._native_text = self._text(page)
-        layout.addWidget(self._native_text)
-        self._build = pya.QCheckBox(page)
-        self._keep = pya.QCheckBox("Keep the compiler for future updates", page)
-        layout.addWidget(self._build)
-        layout.addWidget(self._keep)
-        layout.addStretch(1)
-        return page
-
-    def _summary_page(self):
-        page, layout = self._page("4 / 4  Summary")
-        self._summary = self._text(page)
-        layout.addWidget(self._summary)
-        layout.addStretch(1)
-        return page
-
-    def _show(self, index: int) -> None:
-        self._pages.setCurrentIndex(index)
-        done_before = (os.path.isfile(engine.venv_python()) and "python" in self._status,
-                       engine.engine_current(self._status), False, False)
-        self._skip.visible = done_before[index]
-        self._next.text = ("Create environment", "Install", "Continue", "Close")[index]
-        self._next.enabled = not (index == 0 and self._python is None)
-        self._cancel.visible = index < 3
-        if index == 2:
-            self._prepare_native()
-        if index == 3:
-            self._finish()
-
-    def _prepare_native(self) -> None:
-        engine_dir = self._status["engine_dir"]
-        self._prebuilt = engine_setup.prebuilt_wheel(engine.load_lock(), self._status)
-        self._build.text = ("%s the native kernel (faster; same results as Python)"
-                            % ("Install" if self._prebuilt else "Build"))
-        linker = None if self._prebuilt else engine_setup.linker_error()
-        if self._prebuilt:
-            self._temp_rust = False
-            text = ("Engine %s comes with a prebuilt native kernel for %s (download < 1 MB, "
-                    "sha256 checked). No compiler is needed."
-                    % (self._status["engine_tag"], engine_setup.wheel_label(self._prebuilt)))
-        elif not os.path.isdir(os.path.join(engine_dir, "native")):
-            self._temp_rust = False
-            linker = "this engine has no native/ source"
-            text = "No native kernel in this engine: it runs with Python kernels."
-        elif linker:
-            self._temp_rust = False
-            text = "Cannot build: %s\nThe engine runs with Python kernels." % linker
-        elif engine_setup.path_rust_works(engine_dir):
-            self._temp_rust = False
-            text = "Rust found on PATH; it is used, nothing is installed."
-        elif not engine_setup.temporary_rust_possible():
-            self._temp_rust = False
-            linker = "Rust not on PATH"
-            text = ("Rust %s is not installed: install it from rustup.rs to build the native "
-                    "kernels. The engine runs with Python kernels." % engine_setup.pinned_toolchain(engine_dir))
-        elif os.path.isdir(engine.RUST):
-            self._temp_rust = True
-            text = "Rust kept from an earlier setup: %s" % engine.RUST
-        else:
-            self._temp_rust = True
-            text = ("Rust is not installed. The build installs it into %s (~300 MB download, "
-                    "~1 min); your PATH and shell files stay untouched." % engine.RUST)
-        self._native_text.text = text
-        self._build.enabled = not linker
-        self._build.checked = not linker
-        self._keep.visible = self._temp_rust
-        self._keep.checked = os.path.isdir(engine.RUST)
-
-    # --- actions --------------------------------------------------------------------------
+        self._show_plan()
 
     @guarded
     def _browse(self) -> None:
-        path = pya.QFileDialog.getExistingDirectory(self, "ALDA engine folder",
-                                                    self._engine_dir.text)
+        path = pya.QFileDialog.getExistingDirectory(self, "ALDA engine folder", self._engine_dir.text)
         if path:
             self._engine_dir.text = path
+            self._show_plan()
+
+    # --- install --------------------------------------------------------------------------
 
     @guarded
-    def _skip_page(self) -> None:
-        self._show(self._pages.currentIndex + 1)
-
-    @guarded
-    def _run_page(self) -> None:
-        index = self._pages.currentIndex
-        if index == 0:
-            self._start(engine_setup.venv_commands(self._python[0]), self._venv_done)
-        elif index == 1:
-            if self._download.checked:
-                tag = engine.load_lock()["tag"]
-                engine_dir = os.path.join(engine.ENGINES, tag)
-                commands = engine_setup.fetch_commands()
-            else:
-                tag = None
-                engine_dir = os.path.abspath(os.path.expanduser(self._engine_dir.text.strip()))
-                error = engine_setup.engine_error(engine_dir)
-                if error:
-                    self._append("ERROR: " + error)
-                    return
-                commands = []
-            self._status["engine_dir"] = engine_dir
-            self._status["engine_tag"] = tag
-            self._status["engine_installed"] = False
-            self._start(commands + engine_setup.requirements_commands(engine_dir),
-                        self._engine_done)
-        elif index == 2:
-            if not self._build.checked:
-                self._status["native"] = False
-                self._show(3)
-                return
-            engine_dir = self._status["engine_dir"]
-            if self._prebuilt:
-                commands = engine_setup.prebuilt_commands(self._prebuilt)
-            else:
-                commands = engine_setup.native_commands(engine_dir, self._temp_rust)
-            if self._temp_rust and not os.path.isdir(engine.RUST):
-                commands = engine_setup.rustup_commands(engine_dir) + commands
-            self._start(commands, self._native_done)
+    def _install_clicked(self) -> None:
+        if self._download.checked:
+            tag = self._lock["tag"]
+            engine_dir = os.path.join(engine.ENGINES, tag)
+            fetch = engine_setup.fetch_commands()
         else:
-            self.accept()
+            tag = None
+            engine_dir = os.path.abspath(os.path.expanduser(self._engine_dir.text.strip()))
+            error = engine_setup.engine_error(engine_dir)
+            if error:
+                self._fail(error)
+                return
+            fetch = []
+        python = self._python[0]
+        steps = []
+        if not (os.path.isfile(engine.venv_python()) and self._status.get("python") == python):
+            steps.append(("Creating the Python environment", lambda: engine_setup.venv_commands(python),
+                          self._venv_done))
+        steps.append(("Installing the engine and its packages",
+                      lambda: fetch + engine_setup.requirements_commands(engine_dir), self._engine_done))
+        if self._native.checked:
+            steps.append(("Installing the native kernel", self._native_commands, self._native_done))
+        else:
+            self._status["native"] = False
+        self._status.update(engine_dir=engine_dir, engine_tag=tag, engine_installed=False)
+        self._steps = steps
+        self._total = len(steps)
+        self._log.clear()
+        self._log.set_file(_LOG, "w")
+        self._install.enabled = False
+        self._options.enabled = False
+        self._bar.visible = True
+        self._next_step()
+
+    def _next_step(self) -> None:
+        if not self._steps:
+            self._finish()
+            return
+        title, commands, on_done = self._steps.pop(0)
+        self._phase.text = "Step %d of %d: %s…" % (self._total - len(self._steps), self._total, title)
+        commands = commands()
+        if not commands:                    # native kernel: nothing to install here
+            on_done(None)
+            return
+        self._commands, self._on_done = list(commands), on_done
+        self._start_next()
+
+    def _native_commands(self) -> list:
+        """What the native step runs; [] (Python kernels) when no kernel can be had. The reason
+        goes to the log."""
+        engine_dir = self._status["engine_dir"]
+        wheel = engine_setup.prebuilt_wheel(self._lock, self._status)
+        self._temp_rust = False
+        if wheel:
+            return engine_setup.prebuilt_commands(wheel)
+        if not os.path.isdir(os.path.join(engine_dir, "native")):
+            self._append("No native kernel in this engine: Python kernels.")
+            return []
+        linker = engine_setup.linker_error()
+        if linker:
+            self._append("Native kernel not built: %s" % linker)
+            return []
+        if engine_setup.path_rust_works(engine_dir):
+            return engine_setup.native_commands(engine_dir, False)
+        if self._allow_rust.checked and engine_setup.temporary_rust_possible():
+            self._temp_rust = True
+            commands = engine_setup.native_commands(engine_dir, True)
+            if not os.path.isdir(engine.RUST):
+                commands = engine_setup.rustup_commands(engine_dir) + commands
+            return commands
+        self._append("Native kernel not built: no prebuilt one for this computer and no Rust "
+                     "(allow a temporary Rust under Options). Python kernels are used.")
+        return []
 
     def _venv_done(self, ok: bool) -> None:
         if not ok:
-            self._append("Creating the environment failed. On Debian/Ubuntu install the "
-                         "python3.x-venv package of this Python, then retry.")
+            self._fail("Creating the Python environment failed. On Debian/Ubuntu install the "
+                       "python3.x-venv package of this Python, then retry.")
             return
         self._status["python"] = self._python[0]
         self._status["python_version"] = "%d.%d" % self._python[1]
-        self._status["engine_installed"] = False    # new venv: the packages are gone
         engine.save_status(self._status)
-        self._show(1)
+        self._next_step()
 
     def _engine_done(self, ok: bool) -> None:
         if not ok:
-            self._append("Installing the engine's packages failed (see the log above).")
+            self._fail("Installing the engine failed. Check the internet "
+                       "connection, then retry.")
             return
         self._status["engine_installed"] = True
+        self._status["native"] = False      # until the native step has installed this engine's kernel
         engine.save_status(self._status)
-        self._show(2)
+        self._next_step()
 
-    def _native_done(self, ok: bool) -> None:
-        self._status["native"] = ok
-        if not ok:
-            self._append("Native kernel %s failed: the engine runs with Python kernels."
-                         % ("install" if self._prebuilt else "build"))
-        if self._temp_rust and not self._keep.checked:
+    def _native_done(self, ok) -> None:
+        """ok None: nothing was installed (no kernel to be had); never fatal."""
+        self._status["native"] = bool(ok)
+        if ok is False:
+            self._append("The native kernel failed: the engine runs with Python kernels.")
+        if self._temp_rust and not self._rust_before:
             engine_setup.remove_rust()
-        self._show(3)
+        self._next_step()
 
     def _finish(self) -> None:
-        if self._prebuilt and self._status.get("native"):
-            rust = "prebuilt, no compiler used"
-        elif not self._temp_rust:
-            rust = "Rust from PATH" if self._status.get("native") else "no compiler used"
-        elif os.path.isdir(engine.RUST):
-            rust = "compiler kept in %s" % engine.RUST
-        else:
-            rust = "compiler removed"
         self._status["rust_kept"] = os.path.isdir(engine.RUST)
         engine.save_status(self._status)
-        self._summary.text = (
-            "Python %s: %s\nEngine: %s\nKernels: %s (%s)\nStatus file: %s" % (
-                self._status.get("python_version", "?"), engine.VENV,
-                self._status.get("engine_dir", "?"),
-                "native" if self._status.get("native") else "Python", rust,
-                os.path.join(engine.HOME, "engine.json")))
+        self.accept()                       # back to the placer; Engine… there shows the details
+
+    def _fail(self, text: str) -> None:
+        self._bar.visible = False
+        self._phase.text = "⚠ %s\nDetails: Log… (file %s)" % (text, _LOG)
+        self._append("ERROR: " + text)
+        self._install.enabled = self._python is not None
+        self._install.text = "Retry"
+        self._options.enabled = True
 
     # --- command queue --------------------------------------------------------------------
-
-    def _start(self, commands, on_done) -> None:
-        self._commands = list(commands)
-        self._on_done = on_done
-        self._next.enabled = False
-        self._skip.enabled = False
-        self._start_next()
 
     def _start_next(self) -> None:
         argv, env, cwd = self._commands.pop(0)
@@ -340,9 +353,8 @@ class SetupDialog(pya.QDialog):
             self._end(True)
 
     def _end(self, ok: bool) -> None:
-        self._next.enabled = True
-        self._skip.enabled = True
-        self._on_done(ok)
+        on_done, self._on_done = self._on_done, None
+        on_done(ok)
 
     @guarded
     def _kill(self) -> None:
@@ -350,6 +362,13 @@ class SetupDialog(pya.QDialog):
         if self._proc is not None:
             self._proc.cancel()
             self._proc = None
+        if self._temp_rust and not self._rust_before:   # cancelled while building: no 300 MB left
+            engine_setup.remove_rust()
+
+    @guarded
+    def _closed(self, _result) -> None:
+        self._log.close_file()
+        self._log.hide()
 
     def _append(self, text: str) -> None:
-        self._log.appendPlainText(text)
+        self._log.append(text)

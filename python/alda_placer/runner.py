@@ -62,7 +62,10 @@ class Process:
             if self._proc.poll() is None:
                 self._proc.kill()
         else:
-            os.killpg(self._proc.pid, signal.SIGKILL)
+            try:
+                os.killpg(self._proc.pid, signal.SIGKILL)
+            except ProcessLookupError:      # it ended between poll() and here
+                pass
 
 
 def _run_dir() -> str:

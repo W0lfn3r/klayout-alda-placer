@@ -1,7 +1,7 @@
-"""Placement tab (the placer keys of the job), the run summary and opening the GDS in KLayout.
+"""Placement step (the placer keys of the job), the run summary and opening the GDS in KLayout.
 
 Presets and defaults mirror the engine (WorkDir/scripts/101_placementOptimizer.py SOLVER_PRESETS,
-WEIGHTS, WARMUP_*): the tab sends only what differs from the engine's defaults, plus the preset.
+WEIGHTS, WARMUP_*): the step sends only what differs from the engine's defaults, plus the preset.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from typing import Optional
 import pya
 
 from alda_placer import pdks
-from alda_placer.run_panel import duration, guarded, wrapping_label
+from alda_placer.run_panel import duration, form_layout, guarded, wrapping_label
 
 # label -> (run_mode, topology, optimizer)
 ALGORITHMS = (
@@ -33,66 +33,100 @@ _SHAPES = 3                     # engine SUBCKT_TARGET_ARS: each subckt below th
 _OVERHEAD_S = 5.0               # engine start, generate, hierarchy, GDS (Mac, sky01–sky22)
 
 
-class PlacementTab(pya.QWidget):
+_PRESETS = (("fast", "Fast"), ("balanced", "Balanced"), ("precise", "Precise"))
+_EXTRA_HELP = ("Extra job keys (JSON object, engine contract), applied last — e.g. "
+               '{"num_blocks": 20} for the random demo netlist, {"route": true}:')
+
+
+def _index(choices, value) -> int:
+    """Position of a saved value, 0 when settings.json holds one this version does not know."""
+    return list(choices).index(value) if value in choices else 0
+
+
+class PlacementStep(pya.QGroupBox):
+    """Step 3 of the placer window: quality, GDS and the expected run time. Algorithm, seed,
+    weights and the engine's finer keys live in the Advanced… dialog (kept, only hidden)."""
 
     def __init__(self, settings: dict, parent=None):
-        super().__init__(parent)
+        super().__init__("3   Placement", parent)
         s = settings.get("placement", {})
         layout = pya.QVBoxLayout(self)
-        form = pya.QFormLayout()
-        self.algorithm = pya.QComboBox(self)
+        row = pya.QHBoxLayout()
+        row.addWidget(pya.QLabel("Quality:", self))
+        self._quality = []
+        chosen = s.get("preset") if s.get("preset") in dict(_PRESETS) else "balanced"
+        for key, label in _PRESETS:
+            radio = pya.QRadioButton(label, self)
+            radio.checked = key == chosen
+            radio.toggled += self._changed
+            row.addWidget(radio)
+            self._quality.append(radio)
+        self._quality[0].toolTip = "ILP up to 2 s per sub-model, 5 % gap, 4 warmups"
+        self._quality[1].toolTip = "ILP up to 5 s per sub-model, 3 % gap, 8 warmups"
+        self._quality[2].toolTip = "ILP up to 30 s per sub-model, 1 % gap, 8 warmups"
+        row.addStretch(1)
+        self.advanced_button = pya.QPushButton("Advanced…", self)
+        self.advanced_button.toolTip = "algorithm, seed, cost weights, solver, symmetry, extra job keys"
+        self.advanced_button.clicked += self._open_advanced
+        row.addWidget(self.advanced_button)
+        layout.addLayout(row)
+        self.gds = pya.QCheckBox("Write a GDS and open it in a new view", self)
+        self.gds.checked = s.get("gds", True)
+        layout.addWidget(self.gds)
+        self.estimate = wrapping_label("", self)
+        layout.addWidget(self.estimate)
+
+        self._dialog = pya.QDialog(self)
+        self._dialog.windowTitle = "ALDA Placer: advanced placement settings"
+        box = pya.QVBoxLayout(self._dialog)
+        form = form_layout()
+        self.algorithm = pya.QComboBox(self._dialog)
         self.algorithm.addItems([a[0] for a in ALGORITHMS])
         self.algorithm.currentIndex = max(0, min(s.get("algorithm", 0), len(ALGORITHMS) - 1))
         form.addRow("Algorithm:", self.algorithm)
-        self.preset = pya.QComboBox(self)
-        self.preset.addItems(["Fast", "Balanced", "Precise"])
-        self.preset.currentIndex = ["fast", "balanced", "precise"].index(s.get("preset", "balanced"))
-        self.preset.toolTip = ("ILP time limit per sub-model / gap / warmups: Fast 2 s, 5 %, 4 runs; "
-                               "Balanced 5 s, 3 %, 8 runs; Precise 30 s, 1 %, 8 runs")
-        form.addRow("Preset:", self.preset)
-        self.seed = pya.QSpinBox(self)
+        self.seed = pya.QSpinBox(self._dialog)
         self.seed.setRange(0, 2 ** 31 - 1)
         self.seed.value = s.get("seed", 42)
         form.addRow("Seed:", self.seed)
-        layout.addLayout(form)
+        box.addLayout(form)
 
-        box = pya.QGroupBox("Cost weights", self)
-        grid = pya.QGridLayout(box)
+        group = pya.QGroupBox("Cost weights", self._dialog)
+        grid = pya.QGridLayout(group)
         self.weights = {}
         saved_w = s.get("weights", {})
         for i, (key, label, default) in enumerate(WEIGHTS):
-            spin = pya.QDoubleSpinBox(box)
+            spin = pya.QDoubleSpinBox(group)
             spin.setRange(1.0 if key == "ar_tol" else (0.01 if key == "target_ar" else 0.0), 100.0)
             spin.decimals = 2
             spin.singleStep = 0.1
             spin.value = saved_w.get(key, default)
             self.weights[key] = spin
-            grid.addWidget(pya.QLabel(label, box), i // 3, 2 * (i % 3))
+            grid.addWidget(pya.QLabel(label, group), i // 3, 2 * (i % 3))
             grid.addWidget(spin, i // 3, 2 * (i % 3) + 1)
-        layout.addWidget(box)
+        box.addWidget(group)
 
-        self.advanced = pya.QGroupBox("Advanced", self)
+        self.advanced = pya.QGroupBox("Engine options (used only while checked)", self._dialog)
         self.advanced.checkable = True
         self.advanced.checked = bool(s.get("advanced", False))
-        adv = pya.QFormLayout(self.advanced)
+        adv = form_layout(self.advanced)
         self.warmup = pya.QComboBox(self.advanced)
         self.warmup.addItems(["(engine default: spsa)"] + list(WARMUPS[1:]))
-        self.warmup.currentIndex = max(0, WARMUPS.index(s.get("warmup_strategy", "")))
+        self.warmup.currentIndex = _index(WARMUPS, s.get("warmup_strategy", ""))
         adv.addRow("ILP warmup strategy:", self.warmup)
         self.warmup_runs = pya.QSpinBox(self.advanced)
         self.warmup_runs.setRange(-1, 64)
-        self.warmup_runs.specialValueText = "(preset)"
+        self.warmup_runs.specialValueText = "(quality preset)"
         self.warmup_runs.value = s.get("warmup_n_runs", -1)
         self.warmup_runs.toolTip = "parallel warmup runs; 0 = ILP without a start"
         adv.addRow("Warmup runs:", self.warmup_runs)
         self.solver = pya.QComboBox(self.advanced)
         self.solver.addItems(["auto", "highs", "gurobi"])
-        self.solver.currentIndex = max(0, ["auto", "highs", "gurobi"].index(s.get("solver", "auto")))
+        self.solver.currentIndex = _index(["auto", "highs", "gurobi"], s.get("solver", "auto"))
         self.solver.toolTip = "auto = Gurobi with a full licence, else HiGHS"
         adv.addRow("ILP solver:", self.solver)
         self.sym_mode = pya.QComboBox(self.advanced)
         self.sym_mode.addItems(["balanced", "matched", "mirrored"])
-        self.sym_mode.currentIndex = max(0, ["balanced", "matched", "mirrored"].index(s.get("sym_mode", "balanced")))
+        self.sym_mode.currentIndex = _index(["balanced", "matched", "mirrored"], s.get("sym_mode", "balanced"))
         adv.addRow("Symmetry from the netlist:", self.sym_mode)
         self.native = pya.QCheckBox("Native (Rust) kernels when installed", self.advanced)
         self.native.checked = s.get("native", "auto") == "auto"
@@ -101,20 +135,40 @@ class PlacementTab(pya.QWidget):
                                           self.advanced)
         self.drop_unknown.checked = bool(s.get("drop_unknown", False))
         adv.addRow(self.drop_unknown)
-        layout.addWidget(self.advanced)
+        box.addWidget(self.advanced)
 
-        self.gds = pya.QCheckBox("Write a GDS and open it in a new view (needs a PDK with PCells)", self)
-        self.gds.checked = s.get("gds", True)
-        layout.addWidget(self.gds)
-        self.estimate = wrapping_label("", self)
-        layout.addWidget(self.estimate)
-        layout.addStretch(1)
+        help_text = pya.QLabel(_EXTRA_HELP, self._dialog)
+        help_text.wordWrap = True
+        box.addWidget(help_text)
+        self.extra = pya.QPlainTextEdit(settings.get("extra_job") or "{}", self._dialog)
+        self.extra.setMaximumHeight(60)
+        box.addWidget(self.extra)
+        self.ok_button = pya.QPushButton("OK", self._dialog)
+        self.ok_button.default = True
+        self.ok_button.clicked += lambda: self._dialog.accept()     # clicked(checked): accept() takes none
+        row = pya.QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(self.ok_button)
+        box.addLayout(row)
+
         self._rounds, self._blocks, self._native = 1, 0, False
-        for w in (self.algorithm, self.preset, self.warmup):
+        for w in (self.algorithm, self.warmup):
             w.currentIndexChanged += self._changed
         self.warmup_runs.valueChanged += self._changed
         self.advanced.toggled += self._changed
         self.update_estimate()
+
+    @guarded
+    def _open_advanced(self) -> None:
+        self._dialog.exec_()
+        self.update_estimate()
+
+    def extra_job(self) -> dict:
+        """The Advanced dialog's extra keys; raises ValueError when they are no JSON object."""
+        job = json.loads(self.extra.toPlainText() or "{}")
+        if not isinstance(job, dict):
+            raise ValueError("not a JSON object")
+        return job
 
     def values(self) -> dict:
         """What settings.json keeps."""
@@ -152,7 +206,7 @@ class PlacementTab(pya.QWidget):
         self.update_estimate()
 
     def _preset(self) -> str:
-        return ["fast", "balanced", "precise"][self.preset.currentIndex]
+        return next((key for (key, _), r in zip(_PRESETS, self._quality) if r.checked), "balanced")
 
     @guarded
     def _changed(self, _value) -> None:
@@ -176,14 +230,15 @@ class PlacementTab(pya.QWidget):
         detail = ("ILP ≤ %.0f s, gap %.0f %%, %s per sub-model" % (
             limit, gap * 100, "%d warmups × %.1f s" % (runs, warm) if runs else "no warmups") if ilp else
             "simulated annealing / swarm per sub-model")
-        self.estimate.text = "Expected run time: at most about %s (%s; %s)%s" % (
-            duration(total), what, detail, "" if self._blocks else " — Read netlist for its size")
+        self.estimate.text = "Expected run time: up to about %s%s" % (
+            duration(total), "" if self._blocks else " (exact once the netlist is read)")
+        self.estimate.toolTip = "%s; %s" % (what, detail)
 
 
 # --- after a run ---------------------------------------------------------------------------------
 
 def summary(events: list, result_path: Optional[str]) -> str:
-    """Text for the Run tab: the placement's figures, then per hierarchy round / ILP solve."""
+    """Text for the result line: the placement's figures, then per hierarchy round / ILP solve."""
     lines = []
     place: dict = {}
     if result_path and os.path.isfile(result_path):

@@ -1,0 +1,211 @@
+// ALDA Placer UI: every button / event, what it runs and which window it opens.
+// View in VS Code with a Graphviz extension (e.g. "Graphviz Interactive Preview").
+// Shapes: box = button or field, note = window, ellipse = action, diamond = decision,
+// cylinder = file. Solid edges = click / event, dashed = result, dotted = opens a window.
+// Any slot that raises shows a warning box with the traceback (run_panel.guarded).
+// Kept by hand from python/alda_placer/{menu,dialog,steps,placement,run_panel,setup_dialog}.py;
+// tools/ui_check.py clicks through the same flows in KLayout.
+
+digraph alda_placer_ui {
+  graph [rankdir=LR, fontname="Arial", fontsize=11, compound=true, nodesep=0.25];
+  node  [fontname="Arial", fontsize=10, shape=box, style="rounded,filled", fillcolor="#f4f4f4"];
+  edge  [fontname="Arial", fontsize=9];
+
+  menu [label="Tools → ALDA Placer…\n(or toolbar button)", shape=box, fillcolor="#dde8ff"];
+
+  // ---------------------------------------------------------------- main window
+  subgraph cluster_main {
+    label="Placer window (dialog.py)"; style="rounded"; color="#4a6fd0";
+
+    startup  [label="opens: timer 0 ms\n_first_look", shape=ellipse, fillcolor="#ffffff"];
+    ready    [label="engine installed and\nengine.lock tag current?", shape=diamond, fillcolor="#fff6d0"];
+
+    subgraph cluster_netlist {
+      label="1  Netlist (steps.NetlistStep)"; color="#888888";
+      nl_browse  [label="Browse…"];
+      nl_field   [label="path field\n(edit, Enter / leave)"];
+      nl_options [label="Options\n(toggle)"];
+      nl_optbox  [label="Options area:\nTop subckt, Parameter files\nbox + Add…", shape=ellipse, fillcolor="#ffffff"];
+      nl_params  [label="Parameter files box\n(typing: no auto read;\nused by Read again / Place)"];
+      nl_top     [label="Top subckt\n(pick from list)"];
+      nl_add     [label="Add…\n(parameter file)"];
+      nl_reread  [label="Read again"];
+      nl_devices [label="Devices…\n(enabled after a good read)"];
+      nl_read    [label="read()\nengine, stop_after: generate", shape=ellipse, fillcolor="#ffffff"];
+      nl_check   [label="netlist empty /\nfile missing?", shape=diamond, fillcolor="#fff6d0"];
+      nl_ok      [label="summary ✓ devices → blocks · PDK · top\nDevices… on, estimate updated", shape=ellipse, fillcolor="#e3f5e3"];
+      nl_rules   [label="⚠ needs PDK rules\nrules_needed = True\n(Place off, hint shown)", shape=ellipse, fillcolor="#fde2e2"];
+      nl_fail    [label="⚠ could not read\n(status line says why)", shape=ellipse, fillcolor="#fde2e2"];
+      nl_forget  [label="forget old netlist:\nrules_needed = False, Devices… off\n(empty = demo netlist)", shape=ellipse, fillcolor="#ffffff"];
+    }
+
+    subgraph cluster_pdk {
+      label="2  PDK (steps.PdkStep)"; color="#888888";
+      pdk_combo  [label="PDK combo\n(detect / choose)"];
+      pdk_root   [label="PDK root field\n+ Browse…"];
+      pdk_all    [label="[ ] all models of the PDK\n(hidden for gpdk090 / no PDK;\nforced on without a netlist)"];
+      pdk_status [label="refresh(): status line,\nPrepare enabled?", shape=ellipse, fillcolor="#ffffff"];
+      pdk_prep   [label="Prepare rules"];
+      pdk_spec   [label="characterize.json\nexists?", shape=diamond, fillcolor="#fff6d0"];
+      pdk_conv   [label="pdk_convert.py\n(recipe → spec)", shape=ellipse, fillcolor="#ffffff"];
+      pdk_dry    [label="characterize_pdk.py\n--dry-run", shape=ellipse, fillcolor="#ffffff"];
+      pdk_need   [label="anything to\nmeasure?", shape=diamond, fillcolor="#fff6d0"];
+      pdk_ask    [label="Question box:\nMeasure … about N min?", shape=note, fillcolor="#fffbe6"];
+      pdk_ext    [label="characterize_pdk.py\n(extract → pdk.json)", shape=ellipse, fillcolor="#ffffff"];
+      pdk_skip   [label="status: Preparing\nrules skipped", shape=ellipse, fillcolor="#ffffff"];
+      pdk_reread [label="reread(): PDK list,\nthen netlist read()", shape=ellipse, fillcolor="#e3f5e3"];
+    }
+
+    subgraph cluster_place {
+      label="3  Placement (placement.PlacementStep)"; color="#888888";
+      pl_quality [label="Quality: Fast / Balanced / Precise"];
+      pl_gds     [label="[x] Write a GDS and open it"];
+      pl_adv     [label="Advanced…"];
+      pl_est     [label="expected run time", shape=ellipse, fillcolor="#ffffff"];
+    }
+
+    subgraph cluster_bottom {
+      label="Status line and buttons"; color="#888888";
+      st_line   [label="status line\n(Running… / ✓ Done / ⚠ Failed …)", shape=ellipse, fillcolor="#ffffff"];
+      st_cancel [label="Cancel\n(only while running)"];
+      b_engine  [label="Engine…\n(off while running)"];
+      b_log     [label="Log…"];
+      b_place   [label="Place\n(off: no engine, rules needed, busy;\nempty netlist = demo run)"];
+      w_warn    [label="Warning box:\nextra job keys are no JSON object\n(no run)", shape=note, fillcolor="#fffbe6"];
+      w_error   [label="Warning box:\ninternal error + traceback\n(any slot that raised)", shape=note, fillcolor="#fffbe6"];
+      b_close   [label="Close"];
+      pl_run    [label="engine main.py\n(job of the 3 steps + extra keys)", shape=ellipse, fillcolor="#ffffff"];
+      pl_result [label="result above the status line:\narea, HPWL, cost; GDS opened\nin a new KLayout view", shape=ellipse, fillcolor="#e3f5e3"];
+      cl_save   [label="save settings.json,\nkill a running process,\nclose log / devices windows\n(also on Esc / window X)", shape=ellipse, fillcolor="#ffffff"];
+    }
+  }
+
+  // ---------------------------------------------------------------- pop-up windows
+  w_devices [label="Devices window\n(table of blocks, groups,\ndummies, dropped)", shape=note, fillcolor="#fffbe6"];
+  w_adv     [label="Advanced settings window\nalgorithm, seed, weights,\nengine options, extra JSON\n[OK]", shape=note, fillcolor="#fffbe6"];
+  w_file    [label="system file dialog", shape=note, fillcolor="#fffbe6"];
+
+  subgraph cluster_log {
+    label="Log window (run_panel.LogWindow, not modal)"; style="rounded"; color="#4a6fd0";
+    lg_text  [label="log text + \"Log file: …\""];
+    lg_open  [label="Open log file"];
+    lg_dir   [label="Open folder"];
+    lg_copy  [label="Copy path"];
+    lg_close [label="Close (hides)"];
+  }
+  f_runlog  [label="runs/<time>/log.txt\n(+ job.json, run.jsonl, results)", shape=cylinder, fillcolor="#eeeeee"];
+  f_setuplog[label="~/.klayout/alda_placer/setup.log", shape=cylinder, fillcolor="#eeeeee"];
+  os_editor [label="system text editor", shape=note, fillcolor="#eeeeee"];
+  os_finder [label="Finder / Explorer /\nfile manager", shape=note, fillcolor="#eeeeee"];
+  clip      [label="clipboard", shape=note, fillcolor="#eeeeee"];
+
+  subgraph cluster_setup {
+    label="Engine window (setup_dialog.SetupDialog, modal)"; style="rounded"; color="#4a6fd0";
+    su_head    [label="headline: needs engine /\nnew release vX / up to date"];
+    su_options [label="Options\n(toggle)"];
+    su_python  [label="Use another Python…\n(not 3.12–3.13: warning box)"];
+    su_src     [label="(o) download release\n( ) local folder + Browse…\n(no engine there: error on Install)"];
+    su_native  [label="[x] native kernel\n[ ] temporary Rust\n(only without a prebuilt one)"];
+    su_plan    [label="plan text: Python, engine,\nnative kernel (updates live)", shape=ellipse, fillcolor="#ffffff"];
+    su_logwin  [label="Setup log window\n(own LogWindow, same buttons)", shape=note, fillcolor="#fffbe6"];
+    su_log     [label="Log…"];
+    su_later   [label="Later / Close"];
+    su_install [label="Install / Reinstall / Retry"];
+    su_venv    [label="venv for this Python?\n(skipped if it exists)", shape=ellipse, fillcolor="#ffffff"];
+    su_engine  [label="download engine +\npip requirements", shape=ellipse, fillcolor="#ffffff"];
+    su_kernel  [label="native kernel: prebuilt,\nRust on PATH, temp Rust or none\n(failure = Python kernels)", shape=ellipse, fillcolor="#ffffff"];
+    su_fail    [label="⚠ step failed:\nmessage + setup.log path,\nbutton becomes Retry", shape=ellipse, fillcolor="#fde2e2"];
+    su_done    [label="engine.json saved,\nwindow closes", shape=ellipse, fillcolor="#e3f5e3"];
+    su_kill    [label="kill the running step,\nremove a temporary Rust", shape=ellipse, fillcolor="#ffffff"];
+  }
+
+  // ---------------------------------------------------------------- edges
+  menu -> startup;
+  startup -> ready;
+  ready -> su_head        [label="no (first time /\nnew release)", style=dotted, lhead=cluster_setup];
+  ready -> nl_read        [label="yes, a netlist\nis saved"];
+
+  nl_browse  -> w_file    [style=dotted];
+  w_file     -> nl_read   [label="file chosen", style=dashed];
+  nl_field   -> nl_read   [label="changed"];
+  nl_options -> nl_optbox [label="shows / hides", style=dotted];
+  nl_optbox  -> nl_top    [style=invis];
+  nl_params  -> nl_reread [label="then", style=dashed];
+  nl_top     -> nl_read;
+  nl_add     -> w_file    [style=dotted];
+  nl_add     -> nl_read   [label="file chosen: appended,\nthen read()", style=dashed];
+  nl_reread  -> nl_read;
+  nl_read    -> nl_check;
+  nl_check   -> nl_forget [label="yes"];
+  nl_check   -> nl_ok     [label="no, engine run ok", style=dashed];
+  nl_check   -> nl_rules  [label="no, models unknown /\nno rules", style=dashed];
+  nl_check   -> nl_fail   [label="no, other error", style=dashed];
+  nl_rules   -> pdk_status[style=dashed];
+  nl_devices -> w_devices [style=dotted];
+
+  pdk_combo  -> pdk_status;
+  pdk_root   -> pdk_status [label="edited / browsed"];
+  pdk_prep   -> pdk_spec;
+  pdk_spec   -> pdk_conv   [label="no"];
+  pdk_spec   -> pdk_dry    [label="yes (never overwritten)"];
+  pdk_conv   -> pdk_dry    [label="ok", style=dashed];
+  pdk_all    -> pdk_dry    [label="--models all / netlist", style=dashed];
+  pdk_all    -> pdk_ext    [label="same scope", style=dashed];
+  pdk_dry    -> pdk_need   [style=dashed];
+  pdk_need   -> pdk_reread [label="no: rules complete"];
+  pdk_need   -> pdk_ask    [label="yes", style=dotted];
+  pdk_ask    -> pdk_ext    [label="Yes"];
+  pdk_ask    -> pdk_skip   [label="No"];
+  pdk_ext    -> pdk_reread [label="ok", style=dashed];
+  pdk_reread -> nl_read;
+
+  pl_quality -> pl_est;
+  w_adv      -> pl_est     [label="algorithm, warmups, engine\noptions change it live", style=dashed, constraint=false];
+  pl_adv     -> w_adv      [style=dotted];
+  w_adv      -> pl_est     [label="OK", style=dashed];
+
+  b_place    -> pl_run     [label="extra JSON ok,\nengine ready"];
+  b_place    -> w_warn     [label="bad extra JSON", style=dotted];
+  b_place    -> su_head    [label="engine not ready\n(can_start)", style=dotted, lhead=cluster_setup];
+  pl_gds     -> pl_run     [label="gds key if possible", style=dashed];
+  pl_run     -> pl_result  [label="ok", style=dashed];
+  pl_run     -> st_line    [label="progress / error", style=dashed];
+  nl_read    -> st_line    [style=dashed];
+  pdk_conv   -> st_line    [style=dashed];
+  pdk_dry    -> st_line    [style=dashed];
+  pdk_ext    -> st_line    [style=dashed];
+  st_cancel  -> st_line    [label="kills the process tree\n→ Cancelled"];
+  pl_run     -> f_runlog   [label="each run writes", style=dashed];
+  nl_read    -> f_runlog   [style=dashed];
+  pdk_ext    -> f_runlog   [style=dashed];
+  pdk_conv   -> f_runlog   [style=dashed];
+  pdk_dry    -> f_runlog   [style=dashed];
+  b_log      -> lg_text    [label="last run's log", style=dotted, lhead=cluster_log];
+  b_engine   -> su_head    [style=dotted, lhead=cluster_setup];
+  b_close    -> cl_save;
+
+  lg_open    -> os_editor  [style=dotted];
+  lg_dir     -> os_finder  [style=dotted];
+  lg_copy    -> clip;
+  lg_close   -> lg_text    [label="hides the window"];
+  f_runlog   -> lg_text    [label="shown in", style=dashed];
+
+  su_options -> su_python  [label="shows / hides Python,\nsource, native", style=dotted];
+  su_python  -> su_plan;
+  su_src     -> su_plan;
+  su_native  -> su_plan;
+  su_python  -> w_file     [style=dotted];
+  su_install -> su_venv;
+  su_venv    -> su_engine  [label="ok", style=dashed];
+  su_engine  -> su_kernel  [label="ok", style=dashed];
+  su_kernel  -> su_done    [style=dashed];
+  su_venv    -> su_fail    [label="error", style=dashed];
+  su_engine  -> su_fail    [label="error", style=dashed];
+  su_fail    -> su_install [label="Retry"];
+  su_later   -> su_kill;
+  su_log     -> su_logwin  [style=dotted];
+  f_setuplog -> su_logwin  [label="shown in", style=dashed];
+  su_install -> f_setuplog [label="writes", style=dashed];
+  su_done    -> nl_read    [label="back in the placer: PDK list;\nread netlist if engine ready"];
+  su_kill    -> b_place    [label="back in the placer: Place off\nonly if the engine is not ready", style=dashed];
+}
