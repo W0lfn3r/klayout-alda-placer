@@ -41,8 +41,13 @@ digraph alda_placer_ui {
 
     subgraph cluster_pdk {
       label="2  PDK (steps.PdkStep)"; color="#888888";
-      pdk_combo  [label="PDK combo\n(detect / choose)"];
+      pdk_combo  [label="PDK list (pdks.catalog)\nroot PDKs + dictionaries,\nstate in words; detect / choose"];
       pdk_root   [label="PDK root field\n+ Browse…"];
+      pdk_list   [label="reload_names(): list again,\nchoice kept", shape=ellipse, fillcolor="#ffffff"];
+      pdk_nodict [label="not supported yet:\nstatus + log note,\nPrepare hidden", shape=ellipse, fillcolor="#fde2e2"];
+      pdk_help   [label="How to add…"];
+      pdk_helpbox[label="Message box:\ndictionary folder, shipped\ndictionary, README", shape=note, fillcolor="#fffbe6"];
+      pdk_folder [label="Open folder\n(~/.klayout/alda_placer/pdk/<pdk>)"];
       pdk_all    [label="[ ] all models of the PDK\n(hidden for gpdk090 / no PDK;\nforced on without a netlist)"];
       pdk_status [label="refresh(): status line,\nPrepare enabled?", shape=ellipse, fillcolor="#ffffff"];
       pdk_prep   [label="Prepare rules"];
@@ -144,7 +149,11 @@ digraph alda_placer_ui {
   nl_devices -> w_devices [style=dotted];
 
   pdk_combo  -> pdk_status;
-  pdk_root   -> pdk_status [label="edited / browsed"];
+  pdk_combo  -> pdk_nodict [label="no dictionary", style=dashed];
+  pdk_nodict -> pdk_help   [style=dotted];
+  pdk_help   -> pdk_helpbox;
+  pdk_root   -> pdk_list   [label="edited / browsed"];
+  pdk_list   -> pdk_status;
   pdk_prep   -> pdk_spec;
   pdk_spec   -> pdk_conv   [label="no"];
   pdk_spec   -> pdk_dry    [label="yes (never overwritten)"];

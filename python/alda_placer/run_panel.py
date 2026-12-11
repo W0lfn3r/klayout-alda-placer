@@ -210,6 +210,11 @@ class RunPanel(pya.QWidget):
     def say(self, text: str) -> None:
         self.log.append(text)
 
+    def tell(self, text: str) -> None:
+        """A hint for both the status line and the log."""
+        self.note(text)
+        self.say(text)
+
     @guarded
     def cancel(self) -> None:
         if self._run is not None:

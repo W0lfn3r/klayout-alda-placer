@@ -14,7 +14,7 @@ import shutil
 
 import pya
 
-from alda_placer import pdks, runner
+from alda_placer import engine, params, pdks, runner
 from alda_placer.run_panel import duration, form_layout, guarded, wrapping_label
 
 _AUTO = "(detect from the netlist)"
@@ -76,6 +76,8 @@ class NetlistStep(pya.QGroupBox):
         super().__init__("1   Netlist", parent)
         self._ctx = ctx
         self._last = None               # values() of the last read
+        self._param_jsons = []          # the engine's JSON of every parameter file (found + chosen)
+        self._param_text = ""           # those files, for the summary line
         s = ctx.settings
         layout = pya.QVBoxLayout(self)
         self.netlist = pya.QLineEdit(s.get("netlist", ""), self)
@@ -97,7 +99,9 @@ class NetlistStep(pya.QGroupBox):
         form.addRow("Top subckt:", self.top)
         self.params = pya.QPlainTextEdit("\n".join(s.get("params", [])), self._options)
         self.params.setMaximumHeight(50)
-        self.params.toolTip = "JSON files of design parameter values, one path per line (later files win)"
+        self.params.toolTip = ("more parameter files, one path per line: JSON {name: number} or SPICE "
+                               "(.param lines); later files win. Files the netlist includes, and files "
+                               "next to it that define its missing parameters, are found by themselves")
         params_box, params_row = _row_widget(self._options)
         params_row.addWidget(self.params, 1)
         add = pya.QPushButton("Add…", params_box)
@@ -154,7 +158,8 @@ class NetlistStep(pya.QGroupBox):
 
     @guarded
     def _add_params(self) -> None:
-        path = pya.QFileDialog.getOpenFileName(self, "Parameter JSON", "", "JSON (*.json);;All files (*)")
+        path = pya.QFileDialog.getOpenFileName(self, "Parameter file", os.path.dirname(self.netlist.text),
+                                               "Parameters (*.json *.cir *.sp *.spice *.param *.inc);;All files (*)")
         if path:
             self.params.appendPlainText(path)
             self.read()
@@ -177,13 +182,45 @@ class NetlistStep(pya.QGroupBox):
             return
         self._last = v
         self.summary.text = "Reading…"
+        self._ctx.detected_pdk = None           # a PDK of an earlier netlist must not stay
+        notes = self._gather_params(v)
         self._ctx.start(runner.EngineRun(self._ctx.engine_dir(), dict(self._ctx.job_inputs(),
                                                                        stop_after="generate"),
                                          self._ctx.env()), self._done)
+        for note in notes:
+            self._ctx.panel.say("Parameters: " + note)
+
+    def job_params(self) -> list:
+        """The job's "params": JSON of the found files, then of the user's (later ones win)."""
+        return list(self._param_jsons)
+
+    def _gather_params(self, v: dict) -> list:
+        """Find the netlist's parameter files, convert SPICE ones to JSON; notes for the log."""
+        found, notes = params.find(v["netlist"])
+        chosen = [p for p in v["params"] if p not in found]
+        out_dir = os.path.join(engine.HOME, "params")
+        jsons, names = [], []
+        for path in found + chosen:
+            if not os.path.isfile(path):
+                notes.append("⚠ %s: no such file" % path)
+                continue
+            try:
+                out, count, failed = params.to_json(path, out_dir)
+            except (OSError, ValueError) as e:
+                notes.append("⚠ %s: %s" % (path, e))
+                continue
+            jsons.append(out)
+            names.append(os.path.basename(path) + ("" if count < 0 else " (%d values)" % count))
+            if count >= 0:
+                notes.append("%s → %s, %d values%s" % (path, out, count,
+                             "; no number for: " + ", ".join(failed) if failed else ""))
+        self._param_jsons, self._param_text = jsons, ", ".join(names)
+        return notes
 
     def _forget(self) -> None:
         self._ctx.rules_needed = False
         self._ctx.detected_pdk = None
+        self._param_jsons, self._param_text = [], ""
         self._ctx.subckts = []
         self.devices_button.enabled = False
         self._ctx.netlist_read(None)
@@ -198,11 +235,18 @@ class NetlistStep(pya.QGroupBox):
             self.top.setEditText(current)
         if code != 0:
             msg = _errors(events)
+            self._ctx.detected_pdk = None
             self._ctx.rules_needed = ("models missing" in msg or "no folder" in msg
                                       or "no single PDK knows" in msg)
             if "no single PDK knows" in msg and not self._ctx.job_inputs().get("pdk"):
                 self.summary.text = ("⚠ No PDK with rules knows this netlist's models: choose its PDK "
                                      "in step 2 and click Prepare rules. The netlist is read again after.")
+                unsupported = pdks.unsupported(self._ctx.engine_dir(), self._ctx.pdk_root())
+                if unsupported:
+                    self._ctx.panel.tell(
+                        "⚠ No PDK with rules knows this netlist's models. Not supported yet in this "
+                        "PDK root (no dictionary): %s. Step 2 → How to add… says how to write one."
+                        % ", ".join(unsupported))
             elif self._ctx.rules_needed:
                 self.summary.text = ("⚠ The PDK has no rules for this netlist yet: click Prepare rules "
                                      "in step 2. The netlist is read again after.")
@@ -228,6 +272,8 @@ class NetlistStep(pya.QGroupBox):
             notes.append("%d dropped" % dropped)
         if dummies:
             notes.append("%d netlist dummies not placed" % dummies)
+        if self._param_text:
+            notes.append("parameters: " + self._param_text)
         self.summary.text = text + ("  (%s)" % ", ".join(notes) if notes else "")
         self.summary.toolTip = "Models: %s\nSubckts: %s" % (", ".join(gen.get("models", [])) or "-",
                                                              ", ".join(gen.get("subckts", [])) or "-")
@@ -240,10 +286,30 @@ class NetlistStep(pya.QGroupBox):
 
 # --- 2 PDK ---------------------------------------------------------------------------------------
 
+README_ADD = "https://github.com/W0lfn3r/klayout-alda-placer#adding-a-pdk"
+
+
+def how_to_add(name: str, engine_dir: str) -> str:
+    """What a user does to make PDK `name` placeable (the "How to add…" message and the log)."""
+    supported = [e.root_name for e in pdks.catalog(engine_dir, "") if e.state != pdks.BUILTIN]
+    return ("%s has no dictionary yet. The dictionary (convert.json) tells the rule extractor how "
+            "the PDK's KLayout PCells become the models of a netlist: PCell macro, layer file, DRC "
+            "decks, SPICE models, and per device family which PCell and parameters draw which "
+            "model.\n\n"
+            "To add it: put %s in\n%s\n(start from a shipped dictionary: %s). Then choose %s here "
+            "and click Prepare rules; the netlist is read again after.\n\n"
+            "Supported now: %s.\n\nDetails: %s" % (
+                name, "convert.json", pdks.user_dir(name),
+                ", ".join(os.path.join(engine_dir, "WorkDir", "pdk", n, "convert.json")
+                          for n in pdks.names(engine_dir) if pdks.find(n, engine_dir, "convert.json")
+                          and pdks.find(n, engine_dir, "convert.json").startswith(engine_dir)) or "none",
+                name, ", ".join(supported) or "none", README_ADD))
+
 class PdkStep(pya.QGroupBox):
-    """PDK name and $PDK_ROOT, one status line, and Prepare rules: makes the spec from the recipe
+    """PDK and $PDK_ROOT, one status line, and Prepare rules: makes the spec from the dictionary
     when there is none, estimates the extraction (dry run), asks, extracts, then the netlist is
-    read again."""
+    read again. The PDK list holds every PDK of the root and every PDK with a dictionary, each with
+    its state in words (pdks.catalog); a row's data is the name the engine knows it by."""
 
     def __init__(self, ctx, parent=None):
         super().__init__("2   PDK", parent)
@@ -252,17 +318,28 @@ class PdkStep(pya.QGroupBox):
         layout = pya.QVBoxLayout(self)
         form = form_layout()
         self.name = pya.QComboBox(self)
-        self.reload_names(s.get("pdk", ""))
-        self.name.currentIndexChanged += self._name_changed
+        self.name.toolTip = ("the PDKs of the PDK root and those with a dictionary, with their state; "
+                             "(detect…) picks the one whose rules know every model of the netlist")
         form.addRow("PDK:", self.name)
         self.pdk_root = pya.QLineEdit(s.get("pdk_root", os.environ.get("PDK_ROOT", "")), self)
         self.pdk_root.placeholderText = "folder holding <pdk>/libs.tech/klayout ($PDK_ROOT)"
-        self.pdk_root.editingFinished += self.refresh
+        self.pdk_root.editingFinished += self._root_changed
         form.addRow("PDK root:", _path_row(self, self.pdk_root, self._browse))
         layout.addLayout(form)
+        self._entries = {}
+        self.reload_names(s.get("pdk", ""))
+        self.name.currentIndexChanged += self._name_changed
         row = pya.QHBoxLayout()
         self.status = _label("", self)
         row.addWidget(self.status, 1)
+        self.help_button = pya.QPushButton("How to add…", self)
+        self.help_button.toolTip = "how to write the dictionary that makes this PDK placeable"
+        self.help_button.clicked += self._how_to_add
+        row.addWidget(self.help_button, 0, pya.Qt.AlignTop)
+        self.folder_button = pya.QPushButton("Open folder", self)
+        self.folder_button.toolTip = "this PDK's folder of dictionary and rules"
+        self.folder_button.clicked += self._open_folder
+        row.addWidget(self.folder_button, 0, pya.Qt.AlignTop)
         self.prepare_button = pya.QPushButton("Prepare rules", self)
         self.prepare_button.toolTip = ("measure the PDK's design rules for the netlist's devices "
                                        "(once per PDK and new device models; shows the time first)")
@@ -276,66 +353,128 @@ class PdkStep(pya.QGroupBox):
         self._scope = "netlist"
         self.refresh()
 
-    def reload_names(self, keep: str) -> None:
-        """The PDK list (it depends on the engine folder, known once the engine is installed)."""
-        self.name.clear()
-        self.name.addItems([_AUTO] + pdks.names(self._ctx.engine_dir()))
-        self.name.currentIndex = max(self.name.findText(keep) if keep else 0, 0)
+    def reload_names(self, keep: str = None) -> None:
+        """Fill the PDK list again (engine folder, PDK root or rules changed); keeps the choice,
+        also one the new root does not hold."""
+        if keep is None:
+            keep = self.values()["pdk"]
+        root = self.pdk_root.text.strip()
+        entries = pdks.catalog(self._ctx.engine_dir(), root)
+        if keep and keep not in [e.key for e in entries]:
+            entries.insert(0, pdks.entry(keep, self._ctx.engine_dir(), root))
+        self._entries = {e.key: e for e in entries}
+        self.name.blockSignals(True)
+        try:
+            self.name.clear()
+            self.name.addItem(_AUTO, "")
+            for e in entries:
+                self.name.addItem(e.label(), e.key)
+            index = self.name.findData(keep) if keep else 0
+            self.name.currentIndex = max(index, 0)
+        finally:
+            self.name.blockSignals(False)
 
     def values(self) -> dict:
-        name = self.name.currentText
-        return {"pdk": "" if name in (_AUTO, "") else name, "pdk_root": self.pdk_root.text.strip(),
+        index = self.name.currentIndex
+        key = self.name.itemData(index) if index >= 0 else ""
+        return {"pdk": key or "", "pdk_root": self.pdk_root.text.strip(),
                 "extract": "all" if self.all_models.checked else "netlist"}
 
     def selected(self) -> str:
         """The PDK this step works on: the chosen one, else the one the last read detected."""
         return self.values()["pdk"] or self._ctx.detected_pdk or ""
 
+    def entry(self, name: str = None):
+        name = self.selected() if name is None else name
+        if not name:
+            return None
+        return self._entries.get(name) or pdks.entry(name, self._ctx.engine_dir(), self.values()["pdk_root"])
+
+    def root_name(self) -> str:
+        """The PDK root folder of the selected PDK ($PDK of engine processes), "" if none."""
+        e = self.entry()
+        return e.root_name if e and e.state != pdks.BUILTIN else ""
+
     @guarded
     def _name_changed(self, _index) -> None:
-        self.refresh()
+        e = self.entry(self.values()["pdk"])
+        if e and e.state == pdks.NO_DICTIONARY:
+            self._ctx.panel.tell("%s has no dictionary yet, so it cannot be placed: “How to add…” in "
+                                 "step 2 says how to write one (README: Adding a PDK)." % e.root_name)
+        self._ctx.changed()
+
+    @guarded
+    def _root_changed(self) -> None:
+        self.reload_names()
+        self._ctx.changed()
 
     @guarded
     def _browse(self) -> None:
         path = pya.QFileDialog.getExistingDirectory(self, "PDK root ($PDK_ROOT)", self.pdk_root.text)
         if path:
             self.pdk_root.text = path
-            self.refresh()
+            self._root_changed()
 
     def _file(self, filename: str):
         return pdks.find(self.selected(), self._ctx.engine_dir(), filename)
 
-    def _root_ok(self) -> bool:
-        root = self.values()["pdk_root"]
-        return bool(root) and os.path.isdir(root)
+    @guarded
+    def _how_to_add(self) -> None:
+        name = (self.entry() and self.entry().root_name) or "<pdk>"
+        pya.QMessageBox.information(self, "ALDA Placer: add a PDK", how_to_add(name, self._ctx.engine_dir()))
+
+    @guarded
+    def _open_folder(self) -> None:
+        name = self.selected()
+        if name:
+            folder = pdks.user_dir(name)
+            os.makedirs(folder, exist_ok=True)
+            pya.QDesktopServices.openUrl(pya.QUrl.fromLocalFile(folder))
 
     @guarded
     def refresh(self) -> None:
-        """Status line and whether Prepare rules can run."""
+        """Status line and which buttons apply."""
         name, root = self.selected(), self.values()["pdk_root"]
-        can = False
+        e = self.entry()
+        can, help_ = False, False
         if not name:
-            self.status.text = ("⚠ Choose the netlist's PDK above." if self._ctx.rules_needed else
-                                "Detected when the netlist is read.")
-        elif name == pdks.GPDK090:
+            unsupported = [x.root_name for x in self._entries.values() if x.state == pdks.NO_DICTIONARY]
+            if self._ctx.rules_needed:
+                self.status.text = "⚠ No PDK with rules knows this netlist's models: choose its PDK above."
+                if unsupported:
+                    self.status.text += " Not supported yet in this root: %s." % ", ".join(unsupported)
+            else:
+                self.status.text = "Detected when the netlist is read."
+        elif e.state == pdks.BUILTIN:
             self.status.text = "gpdk090: built-in demo PDK, no rules needed, no GDS."
+        elif e.state == pdks.NO_DICTIONARY:
+            help_ = True
+            self.status.text = ("⚠ %s: not supported yet. A dictionary (convert.json) tells the "
+                                "extractor how its PCells become netlist models: “How to add…”." % e.root_name)
         elif not root:
-            self.status.text = "⚠ Set the PDK root: the folder holding %s/ ($PDK_ROOT)." % name
+            self.status.text = "⚠ Set the PDK root: the folder holding %s/ ($PDK_ROOT)." % e.root_name
         elif not os.path.isdir(root):
             self.status.text = "⚠ PDK root: no such folder."
-        elif not (self._file("characterize.json") or self._file("convert.json")):
-            self.status.text = "⚠ %s: no recipe in the engine, its rules cannot be prepared." % name
+        elif not e.installed:
+            self.status.text = "⚠ %s is not in this PDK root: choose the root that holds it." % e.root_name
         else:
             can = True
             if self._ctx.rules_needed:
-                self.status.text = "⚠ %s: rules missing for this netlist → Prepare rules." % name
-            elif self._file("pdk.json"):
-                self.status.text = "✓ %s: rules ready." % name
+                self.status.text = ("⚠ %s: rules missing for this netlist's models → Prepare rules."
+                                    % e.root_name)
+            elif e.state == pdks.READY:
+                self.status.text = "✓ %s: rules for all %d models." % (e.root_name, e.total)
+            elif e.state == pdks.PARTIAL:
+                self.status.text = ("✓ %s: %s. Other netlists' models are measured when they "
+                                    "need them." % (e.root_name, e.words()))
             else:
-                self.status.text = "⚠ %s: no rules yet → Prepare rules (once per PDK)." % name
-        self.status.toolTip = "your PDK folder: %s" % pdks.user_dir(name) if name else ""
+                self.status.text = "⚠ %s: no rules yet → Prepare rules (a few minutes)." % e.root_name
+        self.status.toolTip = "PDK folder: %s" % pdks.user_dir(name) if name else ""
         self.prepare_button.enabled = can and self._ctx.idle() and self._ctx.engine_ready()
-        self.all_models.visible = bool(name) and name != pdks.GPDK090
+        self.prepare_button.visible = not help_
+        self.help_button.visible = help_
+        self.folder_button.visible = bool(name) and e.state != pdks.BUILTIN
+        self.all_models.visible = can
 
     # Every PDK run works in the user's folder; the engine's own folder is never written.
     def _user_file(self, filename: str) -> str:

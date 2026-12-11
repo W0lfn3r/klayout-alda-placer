@@ -117,12 +117,16 @@ def _save_json(path: str, data: dict) -> None:
     os.replace(tmp, path)
 
 
-def engine_env(pdk_root: str, klayout_bin: str) -> dict:
-    """Environment of engine processes: $PDK_ROOT (the installed PDKs) and $KLAYOUT (DRC decks)
-    when given, else as inherited."""
+def engine_env(pdk_root: str, klayout_bin: str, pdk: str = "") -> dict:
+    """Environment of engine processes: $PDK_ROOT (the installed PDKs), $PDK (the PDK's folder
+    there) and $KLAYOUT (DRC decks) when given, else as inherited. $PDK is always set when known:
+    the IIC-OSIC-TOOLS container exports PDK=sky130A, and the engine only fills in an unset $PDK,
+    so every $PDK_ROOT/$PDK path of another PDK's dictionary would point into sky130A."""
     env = dict(os.environ)
     if pdk_root:
         env["PDK_ROOT"] = pdk_root
+    if pdk:
+        env["PDK"] = pdk
     if klayout_bin and not env.get("KLAYOUT"):
         env["KLAYOUT"] = klayout_bin
     return env
