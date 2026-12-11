@@ -78,7 +78,10 @@ class PlacerDialog(pya.QDialog):
         return _engine_ready(engine.load_status())
 
     def env(self) -> dict:
-        return engine.engine_env(self._pdk.values()["pdk_root"], _klayout_binary())
+        return engine.engine_env(self._pdk.values()["pdk_root"], _klayout_binary(), self._pdk.root_name())
+
+    def pdk_root(self) -> str:
+        return self._pdk.values()["pdk_root"]
 
     def netlist(self) -> str:
         return self._netlist.values()["netlist"]
@@ -86,7 +89,7 @@ class PlacerDialog(pya.QDialog):
     def job_inputs(self) -> dict:
         """The job keys of the netlist and PDK steps; pdk_root = the user's PDK folders."""
         n, p = self._netlist.values(), self._pdk.values()
-        job = {"netlist": n["netlist"], "top": n["top"], "params": n["params"], "pdk": p["pdk"],
+        job = {"netlist": n["netlist"], "top": n["top"], "params": self._netlist.job_params(), "pdk": p["pdk"],
                "pdk_root": [engine.PDKS]}
         return {k: v for k, v in job.items() if v}
 
@@ -131,6 +134,7 @@ class PlacerDialog(pya.QDialog):
     def netlist_read(self, path) -> None:
         """A read ended: path of its JSON (devices, sizes), None if it failed or there is none."""
         self._devices_path = path
+        self._pdk.reload_names()
         if path:
             self._devices.load(path)
         self._placement.set_netlist_size(len(self.subckts) if path else 1,
@@ -140,7 +144,7 @@ class PlacerDialog(pya.QDialog):
 
     def reread(self) -> None:
         """After the PDK rules changed: read the netlist again (it may have failed for want of them)."""
-        self._pdk.reload_names(self._pdk.values()["pdk"])
+        self._pdk.reload_names()
         self._netlist.read()
 
     @guarded
@@ -175,7 +179,7 @@ class PlacerDialog(pya.QDialog):
             return
         from alda_placer.setup_dialog import SetupDialog
         SetupDialog(self).exec_()
-        self._pdk.reload_names(self._pdk.values()["pdk"])
+        self._pdk.reload_names()
         self.changed()
         if self.engine_ready() and self.netlist():
             self._netlist.read()

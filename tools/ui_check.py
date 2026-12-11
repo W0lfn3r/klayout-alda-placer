@@ -119,6 +119,9 @@ class Script:
         if job.get("stop_after") == "generate":
             if self.read == "rules":
                 return FakeRun([_ev(event="error", msg="sky130A: models missing in pdk.json: nfet")], 1)
+            if self.read == "nopdk":
+                return FakeRun([_ev(event="error", msg="no single PDK knows all models (fits: none) — "
+                                    "model (instances): PDKs that know it\n  pfet_03v3 (M1 in opc): no PDK")], 1)
             if self.read == "error":
                 return FakeRun([_ev(event="error", msg="syntax error in line 3")], 1)
             path = os.path.join(TMP, "s42_py013.json")
@@ -147,13 +150,16 @@ class Script:
         if name == "pdk_convert.py":
             if self.convert_ok:
                 spec = os.path.join(os.path.dirname(args[0]), "characterize.json")
-                open(spec, "w").write("{}")
+                with open(spec, "w") as f:
+                    json.dump({"pdk": "sky130A", "devices": {"nfet": {}, "pfet": {}, "res": {}}}, f)
             return FakeRun([_ev(event="result", path=args[0])], 0 if self.convert_ok else 1)
         if "--dry-run" in args:
             return FakeRun([_ev(event="result", models=["nfet", "pfet"], rings=[], pairs=4,
                                 estimate_s=self.estimate_s)])
         rules = os.path.join(os.path.dirname(args[0]), "pdk.json")
-        open(rules, "w").write("{}")
+        models = ["nfet", "pfet", "res"] if args[args.index("--models") + 1] == "all" else ["nfet", "pfet"]
+        with open(rules, "w") as f:
+            json.dump({"pdk": "sky130A", "devices": {m: {} for m in models}}, f)
         return FakeRun([_ev(event="result", path=rules)])
 
 
@@ -164,7 +170,9 @@ PDK_USER = os.path.join(TMP, "user_pdk")
 os.makedirs(os.path.join(PDK_ENGINE, "sky130A"))
 open(os.path.join(PDK_ENGINE, "sky130A", "convert.json"), "w").write("{}")
 PDK_ROOT = os.path.join(TMP, "pdk_root")
-os.makedirs(PDK_ROOT)
+os.makedirs(os.path.join(PDK_ROOT, "sky130A", "libs.tech", "klayout"))     # an installed PDK
+os.makedirs(os.path.join(PDK_ROOT, "gf180mcuD", "libs.tech", "klayout"))   # one without dictionary
+os.makedirs(os.path.join(PDK_ROOT, "ciel"))                                # no PDK
 NETLIST = os.path.join(TMP, "ota.spice")
 open(NETLIST, "w").write(".subckt ota a b\nM1 a b 0 0 nfet\n.ends\n")
 
@@ -316,7 +324,9 @@ def test_netlist_and_pdk():
     check("the spec is not overwritten", not any(c[1] == "pdk_convert.py" for c in SCRIPT.calls if c[0] == "script"))
     check("netlist scope: --netlist passed", any("--netlist" in c[2] for c in SCRIPT.calls if c[0] == "script"))
     check("after rules: step 1 ✓, Place on, PDK rules ready", n.summary.text.startswith("✓") and d._place.enabled
-          and "rules ready" in p.status.text, (text(n.summary), text(p.status)))
+          and "rules for 2 of 3 models" in p.status.text, (text(n.summary), text(p.status)))
+    check("PDK list row: partly prepared, 2 of 3", "partly prepared (rules for 2 of 3 models)" in p.name.currentText,
+          p.name.currentText)
     check("Devices… on after a good read", n.devices_button.enabled)
     n.devices_button.click()
     pump(lambda: d._devices.visible, 1)
@@ -478,8 +488,69 @@ def test_setup():
     check("Close: window and its log closed", not s.visible and not s._log.visible)
 
 
+def test_pdk_list():
+    d = new_dialog(CURRENT, {"netlist": "", "pdk": "", "pdk_root": PDK_ROOT})
+    pump(limit=0.2)
+    n, p = d._netlist, d._pdk
+    rows = [p.name.itemText(i) for i in range(p.name.count)]
+    keys = [p.name.itemData(i) for i in range(p.name.count)]
+    check("PDK list: the root's PDKs with their state", "gf180mcuD — not supported yet (no dictionary)" in rows
+          and any(r.startswith("sky130A — ") for r in rows) and rows[-1].startswith("gpdk090"), rows)
+    check("PDK list: a root folder without libs.tech/klayout is no PDK", "ciel" not in keys, keys)
+
+    p.name.currentIndex = p.name.findData("gf180mcuD")
+    pump(limit=0.1)
+    check("no dictionary: How to add… shown, Prepare rules hidden",
+          p.help_button.visible and not p.prepare_button.visible, (p.help_button.visible, p.prepare_button.visible))
+    check("no dictionary: status line says not supported", "not supported yet" in p.status.text, text(p.status))
+    check("no dictionary: the log says so too", "gf180mcuD has no dictionary" in d.panel.log._text.toPlainText())
+    answer = ModalAnswer(lambda w: w.close())
+    p.help_button.click()
+    answer.stop()
+    check("How to add… names the dictionary's folder", answer.texts and pdks.user_dir("gf180mcuD") in answer.texts[0],
+          answer.texts)
+
+    p.name.currentIndex = p.name.findData("sky130A")
+    check("$PDK of engine processes = the chosen PDK's root folder", d.env().get("PDK") == "sky130A",
+          d.env().get("PDK"))
+    p.name.currentIndex = p.name.findData("gf180mcuD")
+    empty = os.path.join(TMP, "empty_root")
+    os.makedirs(empty, exist_ok=True)
+    p.pdk_root.text = empty
+    p._root_changed()
+    check("another root: the choice stays, marked not in this root", p.values()["pdk"] == "gf180mcuD"
+          and p.name.findData("gf180mcuD") >= 0, p.name.currentText)
+    p.pdk_root.text = PDK_ROOT
+    p._root_changed()
+    p.name.currentIndex = 0
+
+    folder = os.path.join(TMP, "gf")
+    os.makedirs(os.path.join(folder, "params"), exist_ok=True)
+    with open(os.path.join(folder, "params", "sizes.cir"), "w") as f:
+        f.write(".params\n+ pl = 0.8u   ; length\n+ pw = 3u\n")
+    netlist = os.path.join(folder, "opc.spice")
+    with open(netlist, "w") as f:
+        f.write(".include /home/someone/elsewhere/sizes.cir\n.subckt opc a b\n"
+                "XM1 a b 0 0 pfet_03v3 L={pl} W={pw} ad='0.18u*W'\n.ends\n")
+    SCRIPT.calls.clear()
+    SCRIPT.read = "nopdk"
+    d._pdk.reload_names()
+    n.netlist.text = netlist
+    n._edited()
+    wait_idle(d)
+    job = SCRIPT.calls[0][1] if SCRIPT.calls else {}
+    got = [json.load(open(j)) for j in job.get("params", [])]
+    check("parameter file found by name below the netlist, as JSON", got == [{"pl": 8e-07, "pw": 3e-06}], got)
+    check("the log says where the parameters came from", "sizes.cir" in d.panel.log._text.toPlainText())
+    check("no PDK knows the models: status names the root's unsupported PDKs",
+          "gf180mcuD" in d.panel._phase.text and "How to add" in d.panel._phase.text, d.panel._phase.text)
+    check("no PDK knows the models: no PDK of an earlier netlist stays", d.detected_pdk is None)
+    SCRIPT.read = "ok"
+    d.reject()
+
+
 def main():
-    for test in (test_startup, test_netlist_and_pdk, test_place_log_cancel_close, test_setup):
+    for test in (test_startup, test_netlist_and_pdk, test_pdk_list, test_place_log_cancel_close, test_setup):
         print("== %s" % test.__name__, flush=True)
         try:
             test()
