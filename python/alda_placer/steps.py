@@ -12,7 +12,7 @@ import os
 
 import pya
 
-from alda_placer import engine, params, pdks, runner
+from alda_placer import engine, params, pdks, placement, runner
 from alda_placer.run_panel import form_layout, guarded, wrapping_label
 
 _AUTO = "(detect from the netlist)"
@@ -270,11 +270,13 @@ class NetlistStep(pya.QGroupBox):
 # --- 2 PDK ---------------------------------------------------------------------------------------
 
 class PdkStep(pya.QGroupBox):
-    """The PDK: detected from the netlist's models, or one of the engine's PDKs (pdks.names)."""
+    """The PDK: detected from the netlist's models, or one of the engine's PDKs (pdks.names); and
+    the user's layer colours (.lyp) per PDK, which win over the PDK's (placement.layer_file)."""
 
     def __init__(self, ctx, parent=None):
         super().__init__("2   PDK", parent)
         self._ctx = ctx
+        self._lyp = dict(ctx.settings.get("lyp") or {})     # PDK -> the user's .lyp
         layout = pya.QVBoxLayout(self)
         form = form_layout()
         self.name = pya.QComboBox(self)
@@ -284,8 +286,15 @@ class PdkStep(pya.QGroupBox):
         layout.addLayout(form)
         self.reload_names(ctx.settings.get("pdk", ""))
         self.name.currentIndexChanged += self._name_changed
+        row = pya.QHBoxLayout()
         self.status = _label("", self)
-        layout.addWidget(self.status)
+        row.addWidget(self.status, 1)
+        self.lyp_button = pya.QPushButton("Layer colours…", self)
+        self.lyp_button.toolTip = ("your .lyp for this PDK; without one: the PDK's KLayout technology, "
+                                   "then the engine's copy of the PDK's")
+        self.lyp_button.clicked += self._choose_lyp
+        row.addWidget(self.lyp_button, 0, pya.Qt.AlignTop)
+        layout.addLayout(row)
         self.refresh()
 
     def reload_names(self, keep: str = None) -> None:
@@ -305,7 +314,14 @@ class PdkStep(pya.QGroupBox):
 
     def values(self) -> dict:
         index = self.name.currentIndex
-        return {"pdk": (self.name.itemData(index) if index >= 0 else "") or ""}
+        return {"pdk": (self.name.itemData(index) if index >= 0 else "") or "", "lyp": dict(self._lyp)}
+
+    def selected(self) -> str:
+        """The chosen PDK, else the one the last read detected."""
+        return self.values()["pdk"] or self._ctx.detected_pdk or ""
+
+    def user_lyp(self, pdk: str) -> str:
+        return self._lyp.get(pdk, "")
 
     @guarded
     def _name_changed(self, _index) -> None:
@@ -313,14 +329,41 @@ class PdkStep(pya.QGroupBox):
         self._ctx.reread()
 
     @guarded
+    def _choose_lyp(self) -> None:
+        pdk = self.selected()               # the button is enabled only with one
+        if self.user_lyp(pdk):
+            answer = pya.QMessageBox.question(
+                self, "ALDA Placer: layer colours",
+                "%s uses your layer colours:\n%s\n\nOpen another file, or Reset to the PDK's (its "
+                "KLayout technology, then the engine's copy)?" % (pdk, self.user_lyp(pdk)),
+                pya.QMessageBox.Open | pya.QMessageBox.Reset | pya.QMessageBox.Cancel)
+            if answer == pya.QMessageBox.Reset:
+                del self._lyp[pdk]
+            if answer != pya.QMessageBox.Open:
+                self.refresh()
+                return
+        path = pya.QFileDialog.getOpenFileName(self, "Layer colours of %s" % pdk, os.path.dirname(self.user_lyp(pdk)),
+                                               "KLayout layer properties (*.lyp);;All files (*)")
+        if path:
+            self._lyp[pdk] = path
+        self.refresh()
+
+    @guarded
     def refresh(self) -> None:
         chosen, detected = self.values()["pdk"], self._ctx.detected_pdk
         if chosen:
-            self.status.text = "%s, shipped with the engine." % chosen
+            text = "%s, shipped with the engine." % chosen
         elif detected:
-            self.status.text = "Detected from the netlist: %s." % detected
+            text = "Detected from the netlist: %s." % detected
         else:
-            self.status.text = "Detected when the netlist is read."
+            text = "Detected when the netlist is read."
+        pdk, lyp = self.selected(), ""
+        if pdk:
+            lyp, source = placement.layer_file(pdk, self.user_lyp(pdk), self._ctx.engine_dir())
+            text += " Layer colours: %s." % (source or "KLayout's defaults")
+        self.status.text = text
+        self.status.toolTip = lyp
+        self.lyp_button.enabled = bool(pdk)
 
 
 # --- Devices window ------------------------------------------------------------------------------

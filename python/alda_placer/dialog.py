@@ -4,7 +4,6 @@ plugin pins a newer engine release. One engine process at a time; inputs are kep
 settings.json."""
 from __future__ import annotations
 
-import json
 import os
 
 import pya
@@ -196,10 +195,8 @@ class PlacerDialog(pya.QDialog):
         text = placement.summary(events, res.get("path"))
         lines = ["<b>Placed</b> in %.1f s" % res["elapsed_s"]] + _html_lines(text)
         if res.get("gds"):
-            technology = ""
-            with open(res["path"], encoding="utf-8") as f:
-                technology = json.load(f).get("technology", "")
-            note = placement.open_gds(res["gds"], stage_done(events, "generate").get("pdk", ""), technology)
+            pdk = stage_done(events, "generate").get("pdk", "")
+            note = placement.open_gds(res["gds"], pdk, self._pdk.user_lyp(pdk), self.engine_dir())
             lines.append("GDS opened in a new view: %s%s" % (_html(res["gds"]), " (%s)" % _html(note) if note else ""))
         elif self._placement.gds.checked:
             lines.append("No GDS written (Log… says why).")

@@ -5,9 +5,10 @@ WEIGHTS, WARMUP_*): the step sends only what differs from the engine's defaults,
 """
 from __future__ import annotations
 
+import glob
 import json
 import os
-from typing import Optional
+from typing import Optional, Tuple
 
 import pya
 
@@ -285,10 +286,35 @@ def summary(events: list, result_path: Optional[str]) -> str:
     return "\n".join(lines)
 
 
-def open_gds(path: str, pdk: str, technology: str) -> str:
-    """Load the GDS into a new view; returns a note for the log ("" when all went well)."""
+def open_gds(path: str, pdk: str, user_lyp: str, engine_dir: str) -> str:
+    """Load the GDS into a new view with the PDK's layer colours (layer_file); returns a note
+    for the log: which colours it got."""
     mw = pya.MainWindow.instance()
     if mw is None:
         return "no KLayout main window: GDS not opened"
     mw.load_layout(path, 1)                   # 1 = new view
-    return "no .lyp found for %s: default layer colours" % (technology or pdk)
+    lyp, source = layer_file(pdk, user_lyp, engine_dir)
+    if not lyp:
+        return "no .lyp found for %s: default layer colours" % pdk
+    mw.current_view().load_layer_props(lyp)
+    return "layer colours: %s, %s" % (source, lyp)
+
+
+def layer_file(pdk: str, user_lyp: str, engine_dir: str) -> Tuple[str, str]:
+    """(.lyp, where it came from) of a PDK's layer colours: the first that exists of the user's
+    file, the KLayout technology of the PDK, the engine's copy of the PDK's; ("", "") if none."""
+    if user_lyp and os.path.isfile(user_lyp):
+        return user_lyp, "your file"
+    tech = _technology(pdk)
+    if tech is not None and os.path.isfile(tech.eff_layer_properties_file()):
+        return tech.eff_layer_properties_file(), "KLayout technology %s" % tech.name
+    pattern = os.path.join(engine_dir, "WorkDir", "pdk", pdk, "libs.tech", "klayout", "tech", "*.lyp")
+    found = sorted(glob.glob(pattern)) if engine_dir and pdk else []
+    return (found[0], "the engine's") if found else ("", "")
+
+
+def _technology(pdk: str):
+    """The KLayout technology of a PDK: the longest technology name the PDK name starts with (its
+    own name first, else e.g. gf180mcu for gf180mcuD); None if there is none."""
+    names = [n for n in pya.Technology.technology_names() if n and pdk.startswith(n)]
+    return pya.Technology.technology_by_name(max(names, key=len)) if names else None
