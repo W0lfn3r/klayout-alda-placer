@@ -11,7 +11,6 @@ from typing import Optional
 
 import pya
 
-from alda_placer import pdks
 from alda_placer.run_panel import duration, form_layout, guarded, wrapping_label
 
 # label -> (run_mode, topology, optimizer)
@@ -179,7 +178,7 @@ class PlacementStep(pya.QGroupBox):
                 "sym_mode": self.sym_mode.currentText, "native": "auto" if self.native.checked else "off",
                 "drop_unknown": self.drop_unknown.checked, "gds": self.gds.checked}
 
-    def job(self, gds_possible: bool) -> dict:
+    def job(self) -> dict:
         """The placer keys of the job; Advanced counts only while its box is checked."""
         v = self.values()
         _, run_mode, topology, optimizer = ALGORITHMS[v["algorithm"]]
@@ -195,7 +194,7 @@ class PlacementStep(pya.QGroupBox):
                 job["warmup_strategy"] = v["warmup_strategy"]
             if v["warmup_n_runs"] >= 0:
                 job["warmup_n_runs"] = v["warmup_n_runs"]
-        if v["gds"] and gds_possible:
+        if v["gds"]:
             job["gds"] = ""
         return job
 
@@ -286,25 +285,10 @@ def summary(events: list, result_path: Optional[str]) -> str:
     return "\n".join(lines)
 
 
-def open_gds(path: str, pdk: str, engine_dir: str, pdk_root: str, technology: str) -> str:
-    """Load the GDS into a new view with the PDK's layer colours (the recipe's .lyp); returns a
-    note for the log ("" when all went well)."""
+def open_gds(path: str, pdk: str, technology: str) -> str:
+    """Load the GDS into a new view; returns a note for the log ("" when all went well)."""
     mw = pya.MainWindow.instance()
     if mw is None:
         return "no KLayout main window: GDS not opened"
     mw.load_layout(path, 1)                   # 1 = new view
-    lyp = _lyp(pdk, engine_dir, pdk_root, technology)
-    if not lyp:
-        return "no .lyp found for %s: default layer colours" % pdk
-    mw.current_view().load_layer_props(lyp)
-    return ""
-
-
-def _lyp(pdk: str, engine_dir: str, pdk_root: str, technology: str) -> str:
-    recipe = pdks.find(pdk, engine_dir, "convert.json") if pdk else None
-    if not recipe or not pdk_root:
-        return ""
-    with open(recipe, encoding="utf-8") as f:
-        pattern = json.load(f).get("sources", {}).get("lyp", "")
-    path = pattern.replace("$PDK_ROOT", pdk_root).replace("$PDK", technology or pdk)
-    return path if os.path.isfile(path) else ""
+    return "no .lyp found for %s: default layer colours" % (technology or pdk)

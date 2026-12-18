@@ -90,17 +90,6 @@ class EngineRun(Process):
                           "--job", job_path, "--log", self.log_path], cwd=self.dir, env=env)
 
 
-class ScriptRun(Process):
-    """An engine program with command-line arguments (characterize_pdk.py, pdk_convert.py),
-    `--log` into its own run folder."""
-
-    def __init__(self, engine_dir: str, script: str, args: List[str], env: Optional[dict] = None):
-        self.dir = _run_dir()
-        self.log_path = os.path.join(self.dir, "run.jsonl")
-        super().__init__([engine.venv_python(), os.path.join(engine_dir, *script.split("/"))]
-                         + list(args) + ["--log", self.log_path], cwd=self.dir, env=env)
-
-
 def parse(line: str) -> Optional[dict]:
     """The event of an engine output line, None for a non-JSON line (solver banners, warnings)."""
     if not line.startswith("{"):

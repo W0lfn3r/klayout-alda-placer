@@ -9,7 +9,7 @@ import os
 
 import pya
 
-from alda_placer import __version__, engine, pdks, placement, runner
+from alda_placer import __version__, engine, placement, runner
 from alda_placer.run_panel import RunPanel, guarded, wrapping_label
 from alda_placer.steps import DevicesWindow, NetlistStep, PdkStep, result_of, stage_done
 
@@ -23,7 +23,6 @@ class PlacerDialog(pya.QDialog):
         self.settings = engine.load_settings()
         self.detected_pdk = None
         self.subckts = []               # of the last read netlist
-        self.rules_needed = False       # the last read failed for want of PDK rules
         self._busy = False
         self._devices_path = None
         layout = pya.QVBoxLayout(self)
@@ -77,20 +76,13 @@ class PlacerDialog(pya.QDialog):
     def engine_ready(self) -> bool:
         return _engine_ready(engine.load_status())
 
-    def env(self) -> dict:
-        return engine.engine_env(self._pdk.values()["pdk_root"], _klayout_binary(), self._pdk.root_name())
-
-    def pdk_root(self) -> str:
-        return self._pdk.values()["pdk_root"]
-
     def netlist(self) -> str:
         return self._netlist.values()["netlist"]
 
     def job_inputs(self) -> dict:
-        """The job keys of the netlist and PDK steps; pdk_root = the user's PDK folders."""
+        """The job keys of the netlist and PDK steps."""
         n, p = self._netlist.values(), self._pdk.values()
-        job = {"netlist": n["netlist"], "top": n["top"], "params": self._netlist.job_params(), "pdk": p["pdk"],
-               "pdk_root": [engine.PDKS]}
+        job = {"netlist": n["netlist"], "top": n["top"], "params": self._netlist.job_params(), "pdk": p["pdk"]}
         return {k: v for k, v in job.items() if v}
 
     def idle(self) -> bool:
@@ -121,15 +113,9 @@ class PlacerDialog(pya.QDialog):
         ready, idle = self.engine_ready(), self.idle()
         self._netlist.refresh()
         self._pdk.refresh()
-        if not ready:
-            hint = "Install the engine first (Engine…)"
-        elif self.rules_needed:
-            hint = "Prepare the PDK rules first (step 2)"
-        else:
-            hint = ""
-        self._hint.text = hint
+        self._hint.text = "" if ready else "Install the engine first (Engine…)"
         self._engine_button.enabled = idle
-        self._place.enabled = idle and ready and not self.rules_needed
+        self._place.enabled = idle and ready
 
     def netlist_read(self, path) -> None:
         """A read ended: path of its JSON (devices, sizes), None if it failed or there is none."""
@@ -143,8 +129,7 @@ class PlacerDialog(pya.QDialog):
         self.changed()
 
     def reread(self) -> None:
-        """After the PDK rules changed: read the netlist again (it may have failed for want of them)."""
-        self._pdk.reload_names()
+        """After the PDK choice changed: read the netlist again with it."""
         self._netlist.read()
 
     @guarded
@@ -160,6 +145,8 @@ class PlacerDialog(pya.QDialog):
         s["placement"] = self._placement.values()
         s["extra_job"] = self._placement.extra.toPlainText()
         s.pop("job", None)                  # C3's free job box
+        s.pop("pdk_root", None)             # 0.5.0's PDK root and rule extraction
+        s.pop("extract", None)
         self.settings = s
         engine.save_settings(s)
 
@@ -196,15 +183,10 @@ class PlacerDialog(pya.QDialog):
             return
         if not self.can_start():
             return
-        job = {**self._placement.job(self._gds_possible()), **self.job_inputs(), **extra}
+        job = {**self._placement.job(), **self.job_inputs(), **extra}
         self.panel.clear()
         self._result.text = ""
-        self.start(runner.EngineRun(self.engine_dir(), job, self.env()), self._run_done)
-
-    def _gds_possible(self) -> bool:
-        """A GDS needs a PDK with PCells: not gpdk090 (the random netlist's), and a PDK root."""
-        pdk = self._pdk.values()["pdk"] or self.detected_pdk or ""
-        return bool(self.netlist() and pdk != pdks.GPDK090 and self._pdk.values()["pdk_root"])
+        self.start(runner.EngineRun(self.engine_dir(), job), self._run_done)
 
     @guarded
     def _run_done(self, code: int, events: list) -> None:
@@ -217,11 +199,10 @@ class PlacerDialog(pya.QDialog):
             technology = ""
             with open(res["path"], encoding="utf-8") as f:
                 technology = json.load(f).get("technology", "")
-            note = placement.open_gds(res["gds"], stage_done(events, "generate").get("pdk", ""),
-                                      self.engine_dir(), self._pdk.values()["pdk_root"], technology)
+            note = placement.open_gds(res["gds"], stage_done(events, "generate").get("pdk", ""), technology)
             lines.append("GDS opened in a new view: %s%s" % (_html(res["gds"]), " (%s)" % _html(note) if note else ""))
         elif self._placement.gds.checked:
-            lines.append("No GDS: it needs a netlist, a PDK root and a PDK with PCells (not gpdk090).")
+            lines.append("No GDS written (Log… says why).")
         self._result.text = "<br>".join(lines)
         self._result.toolTip = res["path"]
 
@@ -242,9 +223,3 @@ def _html_lines(text: str) -> list:
 
 def _engine_ready(status: dict) -> bool:
     return engine.engine_current(status) and os.path.isfile(engine.venv_python())
-
-
-def _klayout_binary() -> str:
-    """This KLayout's executable, for the PDK's DRC decks ($KLAYOUT); "" if it is no klayout."""
-    path = pya.QCoreApplication.applicationFilePath()
-    return path if "klayout" in os.path.basename(path).lower() else ""
