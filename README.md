@@ -1,187 +1,209 @@
 # ALDA Placer for KLayout
 
-Analog device placement inside KLayout: SPICE netlist + PDK in, a DRC-clean placement out,
-opened as a layout you can adjust and ship. Every instance carries its name, model, sizes and
-terminal nets.
+Analog device placement inside KLayout: a SPICE netlist in, the placed devices out, opened as a
+layout you can adjust. Every instance carries its name, model, sizes and terminal nets. The
+spacing follows the PDK's rules; run your own DRC and LVS on the result
+([The placed layout](#the-placed-layout)).
 
-> **Status: 0.5.0** (PDK list from the PDK root with each PDK's state, parameter files found by themselves, `$PDK` set per run). Prebuilt native kernels: setup needs no Rust or compiler on Linux
-> x86_64/aarch64, Windows x64 and macOS. Tested with sky130 on Linux (IIC-OSIC-TOOLS container)
-> and macOS (Apple silicon). Windows x64: engine setup, a placement and Cancel pass in CI; the
-> dialog itself is not yet tried there. See *Limits* below.
+> **Status: 0.6.0 in development.** Places sky130A and gf180mcuD netlists; this version is tested
+> on macOS so far ([Limits](#limits)).
 
 ## Install
 
 Requirements:
-- **KLayout ≥ 0.28.13** with Qt bindings (the default builds; 0.28.13 is the first that installs Salt packages from GitHub); its own Python ≥ 3.9 runs the dialog.
+- **KLayout ≥ 0.28.13** with Qt bindings (the default builds). Its own Python ≥ 3.9 runs the dialog.
 - **Python 3.12–3.13** for the placement engine (KLayout's own Python may be older). Found on
   `PATH` and in the usual folders (Homebrew, python.org, pyenv, `~/.local/bin`), or chosen in the
   setup wizard. Debian/Ubuntu: also `python3.1x-venv`.
-- **Internet** once, at engine setup (engine download from GitHub, packages from PyPI; ~2 MB, then
-  ~600 MB of packages in `~/.klayout/alda_placer/venv`; about a minute on a fast line).
-- **An installed PDK with KLayout PCells** for real layouts (`$PDK_ROOT`, e.g. sky130A from
-  volare / ciel: `libs.tech/klayout` and the SPICE models). Without one, only the built-in
-  gpdk090 demo runs (no GDS).
-- Native kernels (optional, faster): prebuilt for Linux x86_64/aarch64, Windows x64 and macOS
-  (Intel and Apple silicon), downloaded at setup; no compiler needed. Elsewhere, or with a local
-  engine checkout: a C linker and Rust (the wizard can fetch a temporary Rust on Linux and macOS;
-  on Windows, Rust on `PATH` and the MSVC build tools).
+- **Internet** once, at engine setup: ~2 MB engine, then ~600 MB of packages; about a minute on a
+  fast line.
 
-**Salt package manager** (once the package is registered):
-Tools → Manage Packages → Install New Packages → *alda_placer* → Apply.
+No PDK to install: the engine brings its PDKs ([Supported PDKs](#supported-pdks)).
 
-**From GitHub** (works now): clone into KLayout's package folder and restart KLayout.
+**From GitHub** (the way for now): clone into KLayout's package folder and restart KLayout.
 
 ```bash
 git clone https://github.com/W0lfn3r/klayout-alda-placer ~/.klayout/salt/alda_placer
 ```
 
-Nothing else to configure: the package adds its own Python folder at start-up.
+On Windows the folder is `%USERPROFILE%\KLayout\salt\alda_placer`. Nothing else to configure: the
+package adds its own Python folder at start-up.
+
+**Salt package manager**: not registered yet. Once it is: Tools → Manage Packages → Install New
+Packages → *alda_placer* → Apply.
 
 ## Quick start
 
-1. Tools → ALDA Placer…. The first time (and again only when a plugin update pins a new engine
-   release) the engine window opens by itself: **Install** (a few minutes: environment, engine
-   download, packages, prebuilt native kernel).
-2. **1 Netlist**: choose the SPICE file; it is read at once and summarised in one line.
-3. **2 PDK**: PDK root (the folder holding `sky130A/`); the PDK list shows every PDK there and its
-   state. If the status line says rules are missing: **Prepare rules** (it shows the expected time
-   first; a few minutes for a netlist's devices; once per PDK and new models). The netlist is then
-   read again.
-4. **3 Placement**: keep Balanced → **Place**. The placed layout opens in a new view.
+1. **Tools → ALDA Placer…**. The first time, the engine window opens by itself: **Install** (a few
+   minutes). It opens again only when a plugin update needs a newer engine.
+2. **1 Netlist**: choose the SPICE file. It is read at once and summarised in one line.
+3. **2 PDK**: keep *(detect from the netlist)*. The status line names the PDK found.
+4. **3 Placement**: keep *Balanced* → **Place**. The placed layout opens in a new view.
 
 ## Use
 
-Tools → ALDA Placer… (or the toolbar button). One window, three numbered steps, one status line
-at the bottom (**Cancel** appears while something runs) and **Place**. **Log…** opens the
-log in its own window; every run also writes it to `log.txt` in its run folder, and the window's
-**Open log file**, **Open folder** and **Copy path** buttons lead there. The engine setup's log is
-`~/.klayout/alda_placer/setup.log`. When Place is disabled, the hint next to it says what is missing.
+Tools → ALDA Placer… (or the toolbar button) opens one window: three numbered steps, a status line
+at the bottom, and **Place**.
 
-**Engine** (opens by itself when the engine is missing or outdated; **Engine…** reopens it):
-creates `~/.klayout/alda_placer/venv` from the Python found on `PATH` (kept on updates while it is
-the same Python), downloads the engine release pinned in `engine.lock` into
-`~/.klayout/alda_placer/engine/<tag>/` (sha256 checked), installs its packages, and the native
-kernel: the prebuilt wheel of the pinned release (sha256 checked), else a build with Rust from
-`PATH`. A failed native kernel only means Python kernels. **Options**: another Python, a local
-`ALDA_placementOptimizer` checkout (development), a temporary Rust in
-`~/.klayout/alda_placer/rust/` (removed afterwards) when no prebuilt kernel fits.
+- **Cancel** appears in the status line while something runs.
+- When Place is disabled, the hint next to it says what is missing.
+- **Log…** opens the log of the last run. Its **Open log file**, **Open folder** and **Copy path**
+  buttons lead to the run's folder. The engine setup's log is `~/.klayout/alda_placer/setup.log`.
 
-**1 Netlist**: SPICE netlist (empty: a random gpdk090 demo netlist). Choosing it runs the engine
-up to device generation: PDK, devices → blocks, top, dropped devices and netlist dummies (models
-and subckts in the tooltip). **Devices…** lists the blocks (sortable), their groups, the netlist
-dummies and dropped devices. **Options**: top subckt (empty = the last `.subckt`; the list fills
-after a read) and more parameter files. **Read again** after editing the file.
+### Engine
 
-*Parameter files are found by themselves.* Device sizes written as parameters (`W={pw}`) need
-their values. Every read follows the netlist's `.include` / `.inc` / `.lib <file>` lines (also
-inside included files); a path that does not exist here, such as `~/Thesis/parameters/x.cir` from
-another machine, is looked up by its file name in the netlist's folder and two levels below. When
-parameters are still undefined, the SPICE files there that define them with `.param` are taken
-too. SPICE parameter files (`.param` / `.params`, `+` continuations, `;` comments, `0.8u`,
-expressions) are turned into the engine's JSON in `~/.klayout/alda_placer/params/`. The log lists
-every file used and every parameter defined nowhere; the summary line names the files. Files
-under **Options** (JSON or SPICE) come last and win.
+The engine window opens by itself when the engine is missing or outdated; **Engine…** reopens it.
+**Install**:
 
-**2 PDK**: the PDK root (`$PDK_ROOT`: the folder of installed PDKs, each with its PCells, DRC
-decks and SPICE libraries) and the PDK. The list holds every PDK of the root (a folder with
-`libs.tech/klayout`) and every PDK with a dictionary, each with its state:
+- creates a Python environment in `~/.klayout/alda_placer/venv` (kept on updates while the Python
+  stays the same);
+- downloads the engine release this plugin is pinned to, and checks its checksum;
+- installs the engine's packages;
+- installs the native kernel (faster placement): prebuilt for Linux x86_64/aarch64, Windows x64
+  and macOS, no compiler needed. Elsewhere it is built with Rust; if that fails, the engine runs
+  its Python kernels.
 
-| State in the list | Meaning | What to do |
-|---|---|---|
-| ready (rules for all N models) | every model of its dictionary is measured | nothing |
-| partly prepared (rules for k of N models) | the models of earlier netlists are measured | Prepare rules when a netlist needs others (the status line says so) |
-| rules not prepared yet | dictionary, no rules | Prepare rules |
-| not supported yet (no dictionary) | installed, but nothing tells the extractor how its PCells become models | **How to add…** ([Adding a PDK](#adding-a-pdk)) |
-| … , not in this PDK root | dictionary, but the root does not hold the PDK | choose the root that does |
-| built-in demo, no GDS | gpdk090 | nothing |
+**Options**: another Python; a local engine folder (a development checkout of the engine); a
+temporary Rust in `~/.klayout/alda_placer/rust/` (removed afterwards) when no prebuilt kernel fits.
+On Windows, a Rust build needs Rust on `PATH` and the MSVC build tools.
 
-*(detect from the netlist)* picks the PDK whose rules know every model of the netlist; when none
-does, the status line and the log name the root's PDKs that are not supported yet. A PDK's files
-live in `~/.klayout/alda_placer/pdk/<pdk>/` (**Open folder**). **Prepare rules** turns the
-dictionary (`convert.json`) into `characterize.json` when there is none (an existing one is never
-overwritten), estimates the extraction and asks, then measures the rules into `pdk.json` (the
-netlist's devices: appended, a few minutes; with *all models* checked: ~20 min). Every engine
-process gets `$PDK` = the chosen PDK's folder (the IIC-OSIC-TOOLS container exports
-`PDK=sky130A` for all of them). gpdk090 is built in and needs none.
+### 1 Netlist
 
-**3 Placement**: quality Fast / Balanced / Precise (ILP time limit per sub-model 2 / 5 / 30 s,
-gap 5 / 3 / 1 %, 4 / 8 / 8 warmup runs), **Write a GDS and open it** (needs a PDK with PCells, not
-gpdk090, and the PDK root) and the expected run time as an upper bound: sub-models × (time limit
-+ warmup time) + ~5 s, where every subckt below the top is placed in three shapes (tall, square,
-wide); most sub-models finish well before their limit. **Advanced…**: algorithm (default ILP with
-warmups; B*-tree or sequence pair with simulated annealing, particle swarm, or exhaustive = all
-four, best wins), seed, cost weights, engine options (warmup strategy and runs, ILP solver,
-symmetry mode, native kernels, drop unknown devices) and extra job keys that override everything
-(e.g. `{"num_blocks": 20}` for the demo netlist).
+The SPICE netlist; empty = a random sky130A demo netlist.
 
-**Place** runs the job. Afterwards, above the status line: area, HPWL, W/H and cost of the
-placement (exhaustive: the best run and every run's cost; hierarchical: per round the best of
-its shapes and the time; per ILP solve its start and final objective), and the GDS opens in a
-new view with the PDK's layer colours. Each engine call gets a folder in
-`~/.klayout/alda_placer/runs/`; the inputs are kept in `~/.klayout/alda_placer/settings.json`.
+- Choosing a file reads it at once (the engine runs up to device generation). The summary line
+  shows the PDK, devices → blocks, the top subckt, dropped devices and netlist dummies; its tooltip
+  lists the models and subckts.
+- **Devices…** lists the blocks (sortable), their groups, the netlist dummies and dropped devices.
+- **Options**: the top subckt (empty = the last `.subckt`; the list fills after a read) and more
+  parameter files.
+- **Read again** after editing the file.
+
+**Parameter files are found by themselves.** Device sizes written as parameters (`W={pw}`) need
+their values:
+
+- Every read follows the netlist's `.include` / `.inc` / `.lib <file>` lines, also inside included
+  files.
+- A path that does not exist here (e.g. `~/Thesis/parameters/x.cir` from another machine) is
+  looked up by its file name in the netlist's folder and two levels below.
+- When parameters are still undefined, the SPICE files there that define them with `.param` are
+  taken too.
+- SPICE parameter files (`.param` / `.params`, `+` continuations, `;` comments, `0.8u`,
+  expressions) are converted to the engine's JSON in `~/.klayout/alda_placer/params/`.
+- Files under **Options** (JSON or SPICE) come last and win.
+
+The log lists every file used and every parameter defined nowhere; the summary line names the
+files.
+
+### 2 PDK
+
+*(detect from the netlist)* or one of the engine's PDKs (sky130A, gf180mcuD). Detect picks the PDK
+that knows every device model of the netlist; when none does, the netlist's summary line shows the
+engine's message with each unknown model. Choosing a PDK reads the netlist again with it.
+
+**Layer colours…** sets your own `.lyp` for the PDK. The GDS opens with the first of these that
+exists:
+
+1. your `.lyp` for this PDK (**Layer colours…** → *Reset* goes back to the next ones);
+2. the KLayout technology of the PDK (Tools → Manage Technologies), matched by name: `sky130A`,
+   or a technology whose name the PDK starts with (`gf180mcu` for gf180mcuD);
+3. the engine's copy of the PDK's own `.lyp`;
+4. else KLayout's default colours.
+
+The status line says which one applies.
+
+### 3 Placement
+
+| Quality | ILP time limit per sub-model | Optimality gap | Warmup runs |
+|---|---|---|---|
+| Fast | 2 s | 5 % | 4 |
+| Balanced | 5 s | 3 % | 8 |
+| Precise | 30 s | 1 % | 8 |
+
+A sub-model is one placement problem: the top subckt, and every subckt below it in three shapes
+(tall, square, wide). The step shows the expected run time as an upper bound (sub-models × (time
+limit + warmup time) + ~5 s); most sub-models finish well before their limit.
+
+- **Write a GDS and open it**: on by default.
+- **Advanced…**:
+  - algorithm: ILP with warmups (default); B*-tree or sequence pair with simulated annealing;
+    particle swarm; or exhaustive (all four, the best wins);
+  - seed and cost weights;
+  - engine options: warmup strategy and runs, ILP solver, symmetry mode, native kernels,
+    **Drop devices without a valid block**;
+  - extra job keys that override everything (e.g. `{"num_blocks": 20}` for the demo netlist).
+
+**Place** runs the job. Afterwards, above the status line: the area, the wirelength (HPWL:
+half-perimeter wirelength of all nets), the width / height ratio and the cost. Exhaustive runs
+show every run's cost; hierarchical runs show per round the best shape and the time; every ILP
+solve shows its start and final objective. The GDS opens in a new view with the layer colours of
+step 2.
+
+Each engine call gets a folder in `~/.klayout/alda_placer/runs/`; the inputs are kept in
+`~/.klayout/alda_placer/settings.json`.
 
 ## The placed layout
 
 Top cell `TOP`; one cell per block, the device PCells stay instances inside it. Instance
-properties (integer keys; GDS keeps only those, OASIS also the same names as string keys):
+properties carry what the placer knew; GDS keeps the integer keys, OASIS also the names:
 
-| Key | Device instance (in a block cell) | Block instance (in `TOP`) |
-|---|---|---|
-| 1 | instance name from the netlist (`dummy` for dummies) | block name |
-| 2 | model | — |
-| 3 | sizes, JSON (W, L, nf, m) | — |
-| 4 | terminal → net, JSON | — |
-| 5 | symmetry group / partner | group symmetry |
-| 6 | — | variant (rows × cols, dummies) |
+| Key | Name | Device instance (in a block cell) | Block instance (in `TOP`) |
+|---|---|---|---|
+| 1 | `name` | instance name from the netlist (`dummy` for dummies) | block name |
+| 2 | `model` | model | — |
+| 3 | `sizes` | sizes, JSON (W, L, nf, m) | — |
+| 4 | `nets` | terminal → net, JSON | — |
+| 5 | `symmetry` | symmetry group / partner | group symmetry |
+| 6 | `variant` | — | variant (rows × cols, dummies) |
 
-Pin labels carry the net names; airwires (one path per net between pin centres, power nets
-left out) are on the annotation layer; the layout's meta info holds the full placement JSON and
-the netlist path and hash. Spacing follows the extracted rules; run your own DRC and LVS on the
-result.
+Pin labels carry the net names. Airwires (one path per net between pin centres, power nets left
+out) are on the annotation layer. The layout's meta info holds the full placement JSON and the
+netlist's path and hash.
+
+**DRC and LVS are yours to run.** The placer keeps the spacing between devices, guard rings and
+blocks from a simplified set of the PDK's rules, and routes nothing between blocks. That is enough
+to place, not to sign off: run the PDK's full DRC and LVS (your decks, your tool) on the result.
 
 ## Supported PDKs
 
-| PDK | Dictionary | Notes |
-|---|---|---|
-| sky130A (SkyWater 130 nm) | shipped with the engine (`sky130`) | MOS (1.8 V, 5 V, 10 V), poly / diffusion / metal / p-well resistors, MIM caps, varactors, diodes, BJTs, photodiode, VPP caps |
-| gpdk090 | built in | demo only: no PCells, no GDS |
-| gf180mcuD, ihp-sg13g2, ihp-sg13cmos5l | not yet | installed in IIC-OSIC-TOOLS; listed as *not supported yet*. Their PCells load in the engine, but its rule extractor still needs to learn their PCell styles (no `type` choice, guard rings drawn by the device, sizes with units): planned for the next engine release |
+Both ship with the engine, with the PDK's own KLayout PCells: nothing to install or prepare.
+
+| PDK | Devices |
+|---|---|
+| sky130A (SkyWater 130 nm) | 43: MOS (1.8 V incl. LVT / HVT, 3.3 V and 5 V native, 5 V / 10 V), poly / diffusion / well / metal resistors, MIM caps, varactors, diodes |
+| gf180mcuD (GlobalFoundries 180 nm) | 53: MOS (3.3 V, 5 V, 6 V incl. native), MOS caps, MIM cap (metal 4–5), poly / diffusion / well / metal resistors, diodes, NPN / PNP, eFuse |
+
+A device the PDK's PCells cannot draw (e.g. sky130 20 V MOS, VPP caps, BJTs) stops the netlist
+read with the reason; **Advanced… → Drop devices without a valid block** places the rest without
+it.
 
 ## Adding a PDK
 
-A PDK becomes placeable through its **dictionary**, `convert.json`: what the rule extractor
-cannot discover by itself. The extractor finds on its own every PCell's parameters and minimum
-sizes, the layers each one draws, the layer numbers (from the `.lyp`) and the pins of every SPICE
-model. The dictionary adds:
+The engine finds a PDK by its folder `WorkDir/pdk/<pdk>/`; the PDK list and *(detect from the
+netlist)* then pick it up by themselves. A PDK folder holds:
 
-- `sources`: the PDK's layer file (`.lyp`) and SPICE model files (`$PDK_ROOT/$PDK/…`);
-- `spec.container`: the PCell macro (`.lym`) and the KLayout DRC decks;
-- `spec.library` / `technology`: the PCell library name (and its technology, if it has one);
-- `families`: per device family (MOS, resistors, caps, …) which PCells draw which netlist model
-  and how netlist W / L / nf become PCell parameters;
-- `spec.guard_rings`, `pins`, `routing`: the ring PCell, the layers of the device pins, metal
-  widths and spaces.
+| File | What it holds |
+|---|---|
+| `devices_<pdk>.json` | every device the PCells draw: PCell, parameters (range, default, grid), terminals |
+| `netlist_<pdk>.toml` | how netlists write the devices: units, multiplier names, renamed and refused models |
+| `pcell_<pdk>.toml`, `<pdk>.layermap` | which layers connect, and layer names ↔ GDS numbers |
+| `pce_tech_<pdk>.json` | the design rules by rule ID, layers and vias |
+| `alda_<pdk>.json` | the placer's additions: guard rings, deep n-well frames, device classes, routing tracks |
+| `gaps_<pdk>.json` | the spacing between devices, rings and blocks, computed by the engine from the files above |
+| `libs.tech/klayout/` | the PDK's own KLayout files: PCells and layer colours (`tech/*.lyp`) |
 
-Steps:
-
-1. Choose the PDK in step 2 (it shows *not supported yet*) and click **Open folder**: this is
-   `~/.klayout/alda_placer/pdk/<pdk>/`, named after the PDK's folder in the root (`gf180mcuD`).
-2. Put its `convert.json` there. Start from the shipped one,
-   `~/.klayout/alda_placer/engine/<tag>/WorkDir/pdk/sky130/convert.json`; its `_comment` keys say
-   what each part is. Paths use `$PDK_ROOT` and `$PDK` (the PDK's folder).
-3. Back in the placer window the PDK shows *rules not prepared yet*: **Prepare rules**. The first
-   step (convert) reports every PCell, layer or model the dictionary names but the PDK lacks; the
-   log has the details (**Log…**). Fix the dictionary, delete `characterize.json` and prepare again.
-
-A dictionary in your folder wins over the engine's own of the same name.
+The format of each file, with examples, is in the engine's
+[Adding a PDK](https://github.com/W0lfn3r/ALDA_placementOptimizer/blob/master/docs/adding_a_pdk.md).
+A downloaded engine is replaced on every update, so put your PDK into a local engine checkout:
+**Engine… → Options → Use a local engine folder**, then add the folder to its `WorkDir/pdk/`.
 
 ## Limits
 
-- PDKs: see *Supported PDKs*; another PDK needs its dictionary (*Adding a PDK*). gpdk090 is a
-  demo without PCells or GDS.
-- Linux is the main platform, macOS second. Windows x64 is checked in CI without the KLayout
-  dialog; Windows on ARM is not supported (no `klayout` wheel).
-- No routing; the result is a placement with airwires.
+- PDKs: sky130A and gf180mcuD; another PDK needs its folder ([Adding a PDK](#adding-a-pdk)).
+- Tested platforms: 0.6.0 on macOS (Apple silicon) so far; 0.5.0 also on Linux (IIC-OSIC-TOOLS
+  container). Windows x64: engine setup, a placement and Cancel pass in CI; the dialog itself is
+  not yet tried there. Windows on ARM is not supported (no `klayout` wheel).
+- No routing between blocks; the result is a placement with airwires.
 - One engine run at a time per dialog; a run cannot be resumed after Cancel.
 
 ## Troubleshooting
@@ -190,50 +212,18 @@ A dictionary in your folder wins over the engine's own of the same name.
 |---|---|
 | Setup: "No Python 3.12–3.13 found" | install one (Homebrew `python@3.13`, python.org, Windows `py` installer, `apt install python3.12 python3.12-venv`) and restart KLayout, or **Choose another Python…** |
 | Setup fails at the environment step on Debian/Ubuntu | `ensurepip` missing: `sudo apt install python3.1x-venv` |
-| Setup fails at the download | no internet or a proxy: the wizard's log shows the URL; a local engine folder (an `ALDA_placementOptimizer` checkout) also works |
-| Netlist read: "no single PDK knows all models" | the netlist's PDK has no rules yet: choose it in step 2 → Prepare rules. If it shows *not supported yet*, it needs a dictionary first (*Adding a PDK*) |
+| Setup fails at the download | no internet or a proxy: the wizard's log shows the URL; a local engine folder also works |
+| Netlist read: "no single PDK knows all models" | the netlist uses models of no shipped PDK (or of two): the message lists each model and the PDKs that know it. Fix the netlist, or add the PDK ([Adding a PDK](#adding-a-pdk)) |
+| Netlist read: "models missing from <pdk>" | the PDK chosen in step 2 is not the netlist's: choose *(detect from the netlist)* |
 | Device sizes missing or "undefined parameter" | the netlist's parameter file was not found: the log's *Parameters:* lines say where it was looked for; add it under Options → Parameter files |
-| Another PDK's files are used (paths into sky130A) | `$PDK` of the shell; the plugin sets it per engine run from the chosen PDK (0.5.0 and later) |
-| Convert: "no SPICE model .subckt found" | the PDK root lacks the SPICE libraries (`libs.ref/…/spice`, `libs.tech/ngspice`): install the full PDK |
-| "PCell library … not loaded" or no GDS | wrong PDK root: it must hold `<pdk>/libs.tech/klayout` |
-| Run ends with "rejected by the engine (exit 2)" | an extra job key the engine does not know: see the log line and `docs/engine_contract.md` of the engine |
+| GDS opens with default colours | no `.lyp` found for the PDK: **Layer colours…** in step 2 |
+| Run ends with "rejected by the engine (exit 2)" | a job key the engine does not know (an extra job key, or a 0.5.0 one with a newer engine): see the log line and the engine's [job contract](https://github.com/W0lfn3r/ALDA_placementOptimizer/blob/master/docs/engine_contract.md) |
+| Updated from 0.5.0 | `~/.klayout/alda_placer/pdk/` (dictionaries and rules of 0.5.0) is no longer used and can be deleted |
 | Anything else | each engine call has a folder in `~/.klayout/alda_placer/runs/` with `job.json` and `run.jsonl` (all events); an internal error of the dialog shows its traceback in a message box |
 
-## Repository layout
+## Contributing
 
-| Path | What |
-|---|---|
-| `grain.xml` | Salt package description (name, version, download URL, icon) |
-| `pymacros/alda_placer_autorun.lym` | runs at KLayout start: adds `python/` to the import path, installs the menu entry |
-| `engine.lock` | engine release the plugin runs: ALDA repo, tag, sha256 of its tarball, paths extracted, sha256 of the prebuilt `alda_native` wheels |
-| `tools/pin_engine.py` | writes a new engine tag and its hashes into `engine.lock` |
-| `tools/make_icon.py` | draws the icon (netlist page → placed devices) into `python/alda_placer/icon.png` and `grain.xml`'s `<icon>`; `python3 tools/make_icon.py [style]`, needs Pillow |
-| `tools/ui_check.py` | click-through test of the placer and engine windows inside KLayout, with a scripted fake engine (`klayout -nc -rx -r tools/ui_check.py`; exit 0 = all passed; touches none of your settings) |
-| `docs/ui_flow.gv` | Graphviz map of every button and pop-up: what it runs and which window it opens |
-| `python/alda_placer/` | KLayout-side code (menu, placer window and its steps, engine setup, runner, PDK folders); kept compatible with Python 3.9 |
-
-## Development
-
-Link the working copy into KLayout's package folder instead of cloning it:
-
-```bash
-ln -s "$PWD" ~/.klayout/salt/alda_placer
-```
-
-## Release
-
-1. Bump `<version>` and the tag in `<url>` of `grain.xml` and `__version__` in
-   `python/alda_placer/__init__.py`. A new engine tag: wait until its CI has attached the
-   `alda_native` wheels and `SHA256SUMS` to the GitHub release, then `python3 tools/pin_engine.py
-   <tag>` (tag, tarball sha256, wheel sha256s into `engine.lock`) and check the lock's `include`
-   list against the tag's tree.
-2. Merge `dev/wmi` into `main`, `git tag -a v<version>`, push `main` and the tag.
-3. Salt Mine: register the package at klayout.de (the `grain.xml` URL points at the tag).
-
-## Branches
-
-- `main` — latest stable release (tagged `v<version>`; the Salt URL points at the tag).
-- `dev/wmi` — development.
+Repository layout, development setup, releases and branches: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 
