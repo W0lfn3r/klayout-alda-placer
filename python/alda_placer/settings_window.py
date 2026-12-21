@@ -33,9 +33,9 @@ _ENGINE_DEFAULT = "(engine default)"
 _FLOAT_RANGE = (-1e9, 1e9)
 _INPUT_KEYS = ("netlist", "top", "params", "pdk", "output_dir", "stop_after")
 _SETUP_FILTER = "Job files (*.json);;All files (*)"
-_BASE_WIDTH = 860
+_BASE_WIDTH = 920
 _BASE_HEIGHT = 580
-_JSON_WIDTH = 340
+_JSON_WIDTH = 300
 _TREE_WIDTH = 185
 _SCOPE_GLOBAL = "__global__"
 
@@ -58,7 +58,6 @@ class SettingsWindow(pya.QDialog):
         self._sweep_target: Optional[Tuple[str, str]] = None
         self._opened = False
         self._snapshot: Optional[dict] = None
-        self._base_w = _BASE_WIDTH
 
         outer = pya.QVBoxLayout(self)
 
@@ -71,7 +70,6 @@ class SettingsWindow(pya.QDialog):
         left_lay.setContentsMargins(0, 0, 0, 0)
 
         self.tabs = pya.QTabWidget(left_host)
-        self.tabs.currentChanged += self._tab_changed
         left_lay.addWidget(self.tabs, 1)
 
         # --- Tab 0: Setup & Hierarchy -----------------------------------------------------------
@@ -114,6 +112,7 @@ class SettingsWindow(pya.QDialog):
         # --- Tab 1: Runs Matrix -----------------------------------------------------------------
         self.runs = RunsPage(saved.get("runs") or {}, job_fn, self.subckt_values, self._update, self.tabs)
         self.tabs.addTab(self.runs, "Runs (1)")
+        self.tabs.currentChanged += self._tab_changed
 
         # --- Right-side Job JSON Drawer ---------------------------------------------------------
         self._json_pane = pya.QWidget(self.splitter)
@@ -148,10 +147,8 @@ class SettingsWindow(pya.QDialog):
         foot.addWidget(self.import_button)
         self.help_button = HelpButton("advanced", self)
         foot.addWidget(self.help_button)
-        self.json_button = pya.QPushButton(" Job JSON ▸", self)
+        self.json_button = pya.QPushButton("Show JSON ▸", self)
         self.json_button.autoDefault = False
-        self.json_button.icon = icons.make("json", self)
-        self.json_button.iconSize = pya.QSize(15, 15)
         self.json_button.toolTip = "Show or hide the live job.json preview on the right"
         self.json_button.clicked += self._toggle_json
         foot.addWidget(self.json_button)
@@ -775,21 +772,10 @@ class SettingsWindow(pya.QDialog):
     def _toggle_json(self) -> None:
         on = not self._json_pane.visible
         self._json_pane.visible = on
-        self.json_button.text = " Hide JSON ◂" if on else " Job JSON ▸"
+        self.json_button.text = "Hide JSON ◂" if on else "Show JSON ▸"
         if on:
-            self._base_w = self.width
-            target = self._base_w + _JSON_WIDTH
-            screen = pya.QApplication.primaryScreen if hasattr(pya.QApplication, "primaryScreen") else None
-            if callable(screen):
-                screen = screen()
-            if screen is not None:
-                avail = screen.availableGeometry() if callable(screen.availableGeometry) else screen.availableGeometry
-                target = min(target, avail.width - 40)
-            self.resize(target, self.height)
-            self.splitter.setSizes([max(500, target - _JSON_WIDTH), _JSON_WIDTH])
+            self.splitter.setSizes([max(420, self.width - _JSON_WIDTH), _JSON_WIDTH])
             self.refresh_preview()
-        else:
-            self.resize(self._base_w, self.height)
 
     @guarded
     def _copy_preview(self) -> None:
@@ -799,6 +785,9 @@ class SettingsWindow(pya.QDialog):
     def _tab_changed(self, index) -> None:
         if index == 1:
             self.runs.refresh()
+        elif index == 0:
+            self._rebuild_tree()
+            self._render_scope()
 
     @guarded
     def _focus_filter(self) -> None:

@@ -14,7 +14,7 @@ AMBER = "#e59819"
 
 
 def make(kind: str, widget=None, color=None) -> pya.QIcon:
-    """Return a theme-adaptive QIcon for kind: global, top, subckt, sweep, reload, json."""
+    """Return a theme-adaptive QIcon for kind: global, top, subckt, sweep, reload."""
     if color is None:
         color = widget.palette.color(pya.QPalette.WindowText) if widget is not None else pya.QColor(220, 220, 220)
     elif isinstance(color, str):
@@ -50,12 +50,6 @@ def make(kind: str, widget=None, color=None) -> pya.QIcon:
         p.drawArc(pya.QRectF(3 * s, 3 * s, 10 * s, 10 * s), 40 * 16, 285 * 16)
         p.drawLine(pya.QPointF(11.5 * s, 3.5 * s), pya.QPointF(13.5 * s, 6.2 * s))
         p.drawLine(pya.QPointF(13.5 * s, 6.2 * s), pya.QPointF(10.2 * s, 6.5 * s))
-    elif kind == "json":
-        font = pya.QFontDatabase.systemFont(pya.QFontDatabase.FixedFont)
-        font.setPixelSize(int(12 * s))
-        font.setBold(True)
-        p.setFont(font)
-        p.drawText(pya.QRectF(0, 0, _SIZE * _DPR, _SIZE * _DPR), int(pya.Qt.AlignCenter), "{}")
     p.end()
     pm.setDevicePixelRatio(_DPR)
     return pya.QIcon(pm)

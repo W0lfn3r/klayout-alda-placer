@@ -534,8 +534,10 @@ def test_advanced_window():
 
     def inside_apply(win):
         seen["json_hidden"] = not win._json_pane.visible
+        w_before = win.width
         win.json_button.click()
         seen["json_shown"] = win._json_pane.visible
+        seen["no_resize"] = win.width == w_before
         win.filter.text = "warm"
         seen["filtered"] = visible_options(win)
         win.filter.text = ""
@@ -554,7 +556,8 @@ def test_advanced_window():
     answer = ModalAnswer(inside_apply)
     pl.advanced_button.click()
     answer.stop()
-    check("Job JSON drawer: hidden by default, toggle shows it", seen.get("json_hidden") and seen.get("json_shown"), seen)
+    check("Job JSON drawer: hidden by default, toggle shows without resizing window",
+          seen.get("json_hidden") and seen.get("json_shown") and seen.get("no_resize"), seen)
     check("filter: narrows engine options in place", seen.get("filtered") == ["warmup_n_runs"], seen)
     check("modified option shows ↺ reset button and updates JSON preview",
           seen.get("reset_vis") and seen.get("preview", {}).get("warmup_n_runs") == 2, seen)

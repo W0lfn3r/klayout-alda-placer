@@ -98,9 +98,14 @@ class RunsPage(pya.QWidget):
         bar.addWidget(self.new_button)
         self.remove_button = pya.QPushButton("Remove selected", self)
         self.remove_button.autoDefault = False
-        self.remove_button.toolTip = "Remove selected custom run rows"
+        self.remove_button.toolTip = "Remove selected run rows"
         self.remove_button.clicked += self._remove_clicked
         bar.addWidget(self.remove_button)
+        self.clear_button = pya.QPushButton("Clear all", self)
+        self.clear_button.autoDefault = False
+        self.clear_button.toolTip = "Remove all sweeps and custom runs"
+        self.clear_button.clicked += self._clear_all
+        bar.addWidget(self.clear_button)
         bar.addStretch(1)
         self.col_scope = pya.QComboBox(self)
         self.col_scope.toolTip = "Scope for the parameter column to add"
@@ -261,8 +266,9 @@ class RunsPage(pya.QWidget):
                     label, tip = "Nominal (global)", "Global settings with no per-run overrides"
                 else:
                     run_num += 1
-                    label = "r%02d" % run_num
-                    tip = runs_label(entry["run"])
+                    is_custom = not entry.get("swept")
+                    label = "r%02d (custom)" % run_num if is_custom else "r%02d" % run_num
+                    tip = (runs_label(entry["run"]) + (" — custom row (not from Setup sweeps)" if is_custom else ""))
                 name = pya.QTableWidgetItem(label)
                 name.flags = pya.Qt.ItemIsEnabled | pya.Qt.ItemIsSelectable
                 name.toolTip = tip
@@ -280,6 +286,9 @@ class RunsPage(pya.QWidget):
             notes.append("⚠ " + warn)
         if self._note:
             notes.append(self._note)
+        elif self.sweeps and self.rows:
+            notes.append("%d swept + %d custom run%s (custom rows are saved separately from Setup sweeps)."
+                         % (len(self._swept_enabled), len(self.rows), "" if len(self.rows) == 1 else "s"))
         self.message.text = "\n".join(notes)
         self.message.styleSheet = ("color: %s;" % _AMBER) if (gone or warn) else ""
         self._update_footer()
@@ -422,6 +431,15 @@ class RunsPage(pya.QWidget):
     @guarded
     def _remove_clicked(self) -> None:
         self._remove_table_rows(sorted({i.row() for i in self.table.selectedItems()}))
+
+    @guarded
+    def _clear_all(self) -> None:
+        self.sweeps = []
+        self._swept_enabled = []
+        self.rows = []
+        self.extra_cols = []
+        self._note = ""
+        self._changed()
 
     def delete_selected(self) -> None:
         whole = sorted({ix.row() for ix in self.table.selectionModel.selectedRows()})
