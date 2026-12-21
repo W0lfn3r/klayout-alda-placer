@@ -113,7 +113,7 @@ class PlacementStep(pya.QGroupBox):
         return {"algorithm": self.algorithm.currentIndex, "preset": self._preset(), "seed": self.seed.value,
                 "weights": {k: round(w.value, 4) for k, w in self.weights.items()},
                 "options": self._dialog.option_values(), "gds": self.gds.checked,
-                "runs": self._dialog.runs.values(), "subckt_values": self._dialog.subckts.values()}
+                "runs": self._dialog.runs.values(), "subckt_values": self._dialog.subckt_values()}
 
     def job(self) -> dict:
         """The placer keys of the job: preset, algorithm, seed, changed weights, the option lines,
@@ -143,8 +143,7 @@ class PlacementStep(pya.QGroupBox):
 
     def stale(self) -> list:
         """Subckts the runs or the Subckts level name that the read netlist does not have."""
-        return runs.stale([r["run"] for r in self._dialog.runs.rows], self._dialog.subckts.values(),
-                          self._below_top)
+        return self._dialog.stale(self._below_top)
 
     def set_netlist_size(self, subckts: int, blocks: int, native: bool) -> None:
         """From the last Read netlist: its subckts (each one below the top is a hierarchy round,
@@ -196,7 +195,7 @@ class PlacementStep(pya.QGroupBox):
         if n_runs > 1:
             self.advanced_button.text = "Advanced… (%d runs)" % n_runs
             return
-        overrides = len(self._dialog.option_values()) + len(self._dialog.subckts.values())
+        overrides = len(self._dialog.option_values()) + len(self._dialog.subckt_values())
         if self.algorithm.currentIndex != 0:
             overrides += 1
         self.advanced_button.text = "Advanced… (%d)" % overrides if overrides else "Advanced…"

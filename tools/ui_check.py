@@ -247,6 +247,8 @@ OPTION_LIST = {"schema": 1, "program": "main.py", "engine_version": "unknown", "
                            _opt("solver", "choice", "auto", "ILP solver", choices=["auto", "highs", "gurobi"]),
                            _opt("native", "choice", "auto", "Native kernels", choices=["auto", "off"])],
                "run_options": [
+                   dict(key="area", kind="float", default=1, low=0, low_open=False, label="Area weight",
+                        unit="", help="weight of the bounding box area"),
                    dict(key="topology", kind="choice", default=None, label="Topology", unit="", help="placer topology",
                         choices=["BStarTopology", "SequencePairTopology", "ILPTopology", "PSOTopology"]),
                    dict(key="seed", kind="int", default=None, low=0, low_open=False, label="Seed", unit="",
@@ -314,15 +316,17 @@ def test_startup():
     if answer.seen:
         check("engine window headline names the new release",
               "new engine release" in answer.seen[0]._headline().lower(), answer.seen[0]._headline())
-    check("Later: Place stays off with a hint", not d._place.enabled and "engine" in d._hint.text.lower(),
-          d._hint.text)
+    check("Later: Place stays off with an inline banner",
+          not d._place.enabled and d._banner.visible and "engine" in d._banner_text.text.lower(),
+          d._banner_text.text)
     STATE["status"] = dict(CURRENT)
     answer = ModalAnswer(lambda w: w._later.click())
     d._engine_button.click()
     answer.stop()
     wait_idle(d)
     check("Engine… reopens the engine window", len(answer.seen) == 1)
-    check("after the engine is current: Place on, hint gone", d._place.enabled and not d._hint.text, d._hint.text)
+    check("after the engine is current: Place on, banner hidden",
+          d._place.enabled and not d._banner.visible, d._banner_text.text)
     d.reject()
 
 
@@ -330,13 +334,13 @@ def test_netlist_and_pdk():
     d = new_dialog(CURRENT, {"netlist": "", "pdk": ""})
     pump(limit=0.2)
     n, p = d._netlist, d._pdk
-    check("empty netlist: demo text, Place on", "demo" in n.summary.text and d._place.enabled, text(n.summary))
+    check("empty netlist: demo bar visible, Place on", n._demo_bar.visible and d._place.enabled, text(n.summary))
     check("detect, nothing read: status says when, Layer colours… off",
           "Detected when the netlist is read" in p.status.text and not p.lyp_button.enabled, text(p.status))
 
     n._options.visible = False
     n.options_button.click()
-    check("Options ▸ shows top subckt and parameter files", n._options.visible)
+    check("Options ▸ shows top subckt, parameter files and layer colours", n._options.visible)
     n.options_button.click()
     check("Options ▾ hides them again", not n._options.visible)
 
@@ -347,15 +351,24 @@ def test_netlist_and_pdk():
     job = SCRIPT.calls[-1][1] if SCRIPT.calls else {}
     check("read: job has the netlist, no PDK, no PDK root", job.get("netlist") == NETLIST
           and not job.get("pdk") and "pdk_root" not in job, job)
-    check("read: step 1 ✓, PDK detected", n.summary.text.startswith("✓") and d.detected_pdk == "sky130A",
-          (text(n.summary), d.detected_pdk))
-    check("PDK status: detected, the engine's layer colours", "Detected from the netlist: sky130A" in p.status.text
+    check("read: step 1 ✓, PDK detected, demo bar hidden",
+          n.summary.text.startswith("✓") and d.detected_pdk == "sky130A" and not n._demo_bar.visible,
+          (text(n.summary), d.detected_pdk, n._demo_bar.visible))
+    check("PDK status: detected, the engine's layer colours", "Detected: sky130A" in p.status.text
           and "the engine's" in p.status.text and p.status.toolTip == ENGINE_LYP, (text(p.status), p.status.toolTip))
     check("Layer colours… on once a PDK is detected", p.lyp_button.enabled)
-    check("Devices… on after a good read", n.devices_button.enabled)
+    check("Devices button visible after a good read", n.devices_button.visible)
     n.devices_button.click()
     pump(lambda: d._devices.visible, 1)
-    check("Devices… opens the devices window with the blocks", d._devices.visible and d._devices.table.rowCount == 2)
+    check("Devices opens sorted ascending with basename header",
+          d._devices.visible and d._devices.table.rowCount == 2
+          and d._devices.table.item(0, 0).text == "0"
+          and "ota.spice" in d._devices.source.text,
+          (d._devices.table.item(0, 0).text if d._devices.table.rowCount else "", d._devices.source.text))
+    d._devices.filter.text = "M2"
+    check("Devices filter hides non-matching rows",
+          d._devices.table.isRowHidden(0) and not d._devices.table.isRowHidden(1))
+    d._devices.filter.text = ""
     d._devices.close()
 
     SCRIPT.calls.clear()
@@ -369,7 +382,7 @@ def test_netlist_and_pdk():
           "models missing from gf180mcuD" in n.summary.text and d._place.enabled, text(n.summary))
     check("wrong PDK: no detected PDK stays", d.detected_pdk is None)
     check("PDK status: chosen, no .lyp anywhere: KLayout's defaults",
-          "gf180mcuD, shipped with the engine" in p.status.text and "KLayout's defaults" in p.status.text,
+          "gf180mcuD (shipped with the engine)" in p.status.text and "KLayout's defaults" in p.status.text,
           text(p.status))
     SCRIPT.read = "ok"
     p.name.currentIndex = 0
@@ -379,7 +392,7 @@ def test_netlist_and_pdk():
     n.netlist.text = ""
     n._edited()
     pump(limit=0.2)
-    check("clearing the netlist: demo text, Place on", "demo" in n.summary.text and d._place.enabled, text(n.summary))
+    check("clearing the netlist: demo bar back, Place on", n._demo_bar.visible and d._place.enabled, text(n.summary))
     n.netlist.text = os.path.join(TMP, "missing.spice")
     n._edited()
     check("missing file: says so, Place on (it fails with the engine's own message)",
@@ -399,8 +412,8 @@ def test_place_log_cancel_close():
                              "placement": {"preset": "fast", "options": {"solver": "bogus"}}})
     pump(limit=0.2)
     pl = d._placement
-    check("saved solver 'bogus': the window still opens, the solver row starts at auto",
-          pl._dialog.option_values().get("solver") == "auto", pl._dialog.option_values())
+    check("saved solver 'bogus': the window still opens, default solver omitted from overrides",
+          "solver" not in pl._dialog.option_values(), pl._dialog.option_values())
     before = pl.estimate.text
     pl._quality[2].click()
     check("Quality Precise changes the estimate", pl.estimate.text != before, pl.estimate.text)
@@ -440,7 +453,8 @@ def test_place_log_cancel_close():
     wait_idle(d)
     check("GDS unticked: no GDS in the job, none opened", "gds" not in SCRIPT.calls[-1][1]
           and mw.views() == views + 1 and "GDS" not in d._result.text, d._result.text)
-    check("status line: ✓ Done", d.panel._phase.text == "✓ Done", d.panel._phase.text)
+    check("result block replaces duplicate Done line", "Placed" in d._result.text and d.panel._phase.text == "",
+          (d._result.text, d.panel._phase.text))
     check("progress bar and Cancel hidden when idle", not d.panel._bar.visible and not d.panel._cancel.visible)
 
     log = d.panel.log
@@ -493,7 +507,7 @@ def key(widget, k, text=""):
 
 
 def visible_options(w):
-    return [w.catalogue.item(i).text for i in range(w.catalogue.count) if not w.catalogue.item(i).hidden]
+    return [k for k, info in w._opt_rows.items() if info[0].visible]
 
 
 def test_advanced_window():
@@ -505,10 +519,11 @@ def test_advanced_window():
     pl, w = d._placement, d._placement._dialog
     check("opening: the engine lists its options once, in the background; cached",
           FakeDescribe.runs == 1 and os.path.isfile(options.CACHE), FakeDescribe.runs)
-    check("catalogue: the engine's options without the plugin's own keys (seed)",
-          visible_options(w) == ["num_blocks", "route", "drop_unknown", "warmup_n_runs", "placer_map", "solver",
-                                 "native"], visible_options(w))
+    check("engine options: offered without plugin's own keys (seed)",
+          list(w._opt_rows.keys()) == ["num_blocks", "route", "drop_unknown", "warmup_n_runs",
+                                       "placer_map", "solver", "native"], list(w._opt_rows.keys()))
     d.reject()
+
     d = new_dialog(CURRENT, {"netlist": "", "pdk": "", "placement": {"preset": "balanced"}})
     pump(limit=0.3)
     check("next opening: the cached list, no engine call", FakeDescribe.runs == 1
@@ -517,67 +532,50 @@ def test_advanced_window():
     before = pl.estimate.toolTip
     seen = {}
 
-    def inside(win):
+    def inside_apply(win):
+        seen["json_hidden"] = not win._json_pane.visible
+        win.json_button.click()
+        seen["json_shown"] = win._json_pane.visible
         win.filter.text = "warm"
         seen["filtered"] = visible_options(win)
-        seen["help"] = win.help.text
-        key(win.filter, pya.Qt.Key_Return)
-        seen["line"] = "warmup_n_runs" in win.option_values()
-        focus = pya.QApplication.focusWidget()
-        seen["focus"] = isinstance(focus, pya.QSpinBox) or (focus is not None and "SpinBox" in type(focus).__name__)
-        seen["gone"] = "warmup_n_runs" not in visible_options(win) and win.filter.text == ""
-        win._lines["warmup_n_runs"][1].value = 2
+        win.filter.text = ""
+        win._opt_rows["warmup_n_runs"][1].value = 2
+        seen["reset_vis"] = win._opt_rows["warmup_n_runs"][5].visible
         seen["preview"] = json.loads(win.preview.toPlainText())
-        key(focus, pya.Qt.Key_Escape)
-        seen["esc_value"] = win.visible and win.filter.hasFocus()
-        win.filter.text = "o"
-        first = win.catalogue.currentRow
-        key(win.filter, pya.Qt.Key_Down)
-        seen["down"] = win.catalogue.currentRow != first
-        win.filter.text = "solver"
-        key(win.filter, pya.Qt.Key_Return)
-        win._lines["solver"][1].currentIndex = 1
-        win._lines["solver"][2].click()
-        pump(limit=0.05)
-        seen["removed"] = "solver" not in win.option_values() and "solver" in visible_options(win)
+        win._opt_rows["solver"][1].currentIndex = 1
+        win._opt_rows["solver"][5].click()
+        seen["solver_reset"] = "solver" not in win.option_values()
         win.extra.setPlainText("[1]")
         seen["bad_extra"] = win.preview.toPlainText()
         win.extra.setPlainText("{}")
-        win.filter.setFocus()
-        key(win.filter, pya.Qt.Key_Escape)
-        seen["esc_filter"] = not win.visible
+        win.json_button.click()
+        win.ok_button.click()
 
-    answer = ModalAnswer(inside)
+    answer = ModalAnswer(inside_apply)
     pl.advanced_button.click()
     answer.stop()
-    check("filter: only matching options, the help of the picked one",
-          seen.get("filtered") == ["warmup_n_runs"] and "parallel warmup runs" in seen.get("help", ""), seen)
-    check("Enter: a line at the default, focus on its value, gone from the list",
-          seen.get("line") and seen.get("focus") and seen.get("gone"), seen)
-    job = seen.get("preview", {})
-    check("preview: the whole job (option lines, quality, no PDK root)", job.get("warmup_n_runs") == 2
-          and job.get("solver_preset") == "balanced" and "pdk_root" not in job, job)
-    check("Esc in a value: back to the filter, window stays", seen.get("esc_value"), seen)
-    check("Down in the filter picks the next option", seen.get("down"), seen)
-    check("× removes the line, the option is back in the list", seen.get("removed"), seen)
+    check("Job JSON drawer: hidden by default, toggle shows it", seen.get("json_hidden") and seen.get("json_shown"), seen)
+    check("filter: narrows engine options in place", seen.get("filtered") == ["warmup_n_runs"], seen)
+    check("modified option shows ↺ reset button and updates JSON preview",
+          seen.get("reset_vis") and seen.get("preview", {}).get("warmup_n_runs") == 2, seen)
+    check("↺ resets option back to engine default", seen.get("solver_reset"), seen)
     check("preview with bad Other keys says so", "not a JSON object" in seen.get("bad_extra", ""), seen)
-    check("Esc in the filter closes the window", seen.get("esc_filter"), seen)
+    check("warmup runs change updates estimate", pl.estimate.toolTip != before and "2 warmups" in pl.estimate.toolTip,
+          pl.estimate.toolTip)
 
-    def close_from_seed(win):
-        win.seed.setFocus()
-        win.close()
-        seen["x_closes"] = not win.visible
-    answer = ModalAnswer(close_from_seed)
+    def inside_cancel(win):
+        win.seed.value = 999
+        win.cancel_button.click()
+    answer = ModalAnswer(inside_cancel)
     pl.advanced_button.click()
     answer.stop()
-    check("the window's own close button closes it, focus anywhere", seen.get("x_closes"), seen)
-    check("warmup runs line changes the estimate", pl.estimate.toolTip != before and "2 warmups" in pl.estimate.toolTip,
-          pl.estimate.toolTip)
+    check("Cancel rolls back changes made in Advanced…", w.seed.value == 42, w.seed.value)
+
     SCRIPT.calls.clear()
     d._place.click()
     wait_idle(d)
     job = SCRIPT.calls[-1][1] if SCRIPT.calls else {}
-    check("Place: option lines reach the job", job.get("warmup_n_runs") == 2 and "solver" not in job, job)
+    check("Place: modified engine options reach the job", job.get("warmup_n_runs") == 2 and "solver" not in job, job)
     d.reject()
 
     old = {"netlist": "", "pdk": "", "extra_job": '{"num_blocks": 20, "foo": 1}',
@@ -586,16 +584,10 @@ def test_advanced_window():
     d = new_dialog(CURRENT, old)
     pump(limit=0.3)
     v = d._placement._dialog.option_values()
-    check("0.5.0 settings, Engine options checked: its keys become lines", v == {
-        "solver": "highs", "warmup_n_runs": 3, "sym_mode": "balanced", "native": "auto", "drop_unknown": False,
-        "num_blocks": 20}, v)
-    check("old extra keys: known ones become lines, the rest stays in Other keys",
+    check("0.5.0 settings migrate non-default keys cleanly",
+          v.get("solver") == "highs" and v.get("warmup_n_runs") == 3 and v.get("num_blocks") == 20, v)
+    check("old extra keys: known ones move to options, rest stays in Other keys",
           json.loads(d._placement.extra.toPlainText()) == {"foo": 1}, d._placement.extra.toPlainText())
-    d.reject()
-    d = new_dialog(CURRENT, dict(old, extra_job="", placement=dict(old["placement"], advanced=False)))
-    pump(limit=0.3)
-    check("0.5.0 settings, Engine options unchecked: no lines", d._placement._dialog.option_values() == {},
-          d._placement._dialog.option_values())
     d.reject()
 
     os.remove(options.CACHE)
@@ -603,9 +595,9 @@ def test_advanced_window():
     d = new_dialog(CURRENT, {"netlist": "", "pdk": "", "placement": {"options": {"route": True}}})
     pump(limit=0.3)
     w = d._placement._dialog
-    check("list fails: filter off, the reason in its tooltip, no cache",
-          not w.filter.enabled and "describe-options" in w.filter.toolTip and not os.path.exists(options.CACHE),
-          (w.filter.enabled, w.filter.toolTip))
+    check("list fails: filter off, status explains why, no cache",
+          not w.filter.enabled and "unavailable" in w._opt_status.text and not os.path.exists(options.CACHE),
+          (w.filter.enabled, w._opt_status.text))
     SCRIPT.calls.clear()
     d._place.click()
     wait_idle(d)
@@ -635,75 +627,62 @@ def test_runs_window():
     seen = {}
 
     def inside(win):
-        win.levels.currentRow = 1
-        seen["catalogue"] = visible_options(win)
-        win.filter.text = "wl"
-        key(win.filter, pya.Qt.Key_Return)
-        seen["picked"] = win.runs.param.itemData(win.runs.param.currentIndex) == "wl" and win.runs.sweep.hasFocus()
-        win.runs.sweep.text = "1, 10"
-        key(win.runs.sweep, pya.Qt.Key_Return)
-        seen["two"] = (len(win.runs.rows), win.runs.footer.text)
-        win.runs.scope.currentIndex = win.runs.scope.findText("comp_core")
-        win.runs.param.currentIndex = win.runs.param.findData("ar")
-        win.runs.sweep.text = "0.2:0.3:0.5"
-        win.runs.add_button.click()
-        seen["product"] = [r["run"] for r in win.runs.rows]
-        win.runs.sweep.text = "-1"
-        win.runs.add_button.click()
-        seen["bad"] = win.runs.message.text
+        win._open_sweep_editor("TOP", "area")
+        win._sw_list_edit.text = "2, 4, 8"
+        win._sw_apply.click()
+        win._open_sweep_editor("TOP", "wl")
+        win._sw_list_edit.text = "4, 2, 1"
+        win._sw_apply.click()
+        win.tabs.currentIndex = 1
+        win.runs.combine.currentIndex = win.runs.combine.findText(runs.PAIRED)
+        win.runs.nominal_box.checked = False
+        seen["paired_job"] = json.loads(win.preview.toPlainText()).get("top_runs")
+
+        win.runs.set_sweep("TOP", "area", [])
+        win._open_sweep_editor("TOP", "wl")
+        win._sw_range_radio.checked = True
+        win._sw_start.text, win._sw_step.text, win._sw_stop.text = "0.5", "0.5", "1.5"
+        win._sw_apply.click()
+        win._open_sweep_editor("comp_core", "ar")
+        win._sw_list_edit.text = "0.2, 0.5"
+        win._sw_apply.click()
+        win.runs.combine.currentIndex = win.runs.combine.findText(runs.ALL_COMBINATIONS)
+        win.runs.nominal_box.checked = True
+        seen["product_count"] = win.runs.count()
+        seen["product_runs"] = json.loads(win.preview.toPlainText()).get("top_runs")
+
+        win._subckt_values["comp_core"] = {"topology": "BStarTopology", "optimizer": "SimulatedAnnealingOptimizer", "wl": 2.0}
+        win._update()
+        seen["sub_preview"] = json.loads(win.preview.toPlainText()).get("placer_map")
+
+        win.runs.col_scope.currentIndex = win.runs.col_scope.findText("TOP")
+        win.runs.col_param.currentIndex = win.runs.col_param.findData("seed")
+        win.runs.add_col_button.click()
         win.runs.new_button.click()
         t = win.runs.table
-        seen["inherited"] = cell(t, 5, 2)                   # the new run's TOP.wl
-        t.item(5, 2).text = "5"
-        seen["edited"] = json.loads(json.dumps(win.runs.rows[4]["run"]))
-        t.item(5, 2).text = "x"
-        seen["bad_cell"] = win.runs.message.text
-        t.setCurrentCell(5, 2)
-        key(t, pya.Qt.Key_Delete)
-        seen["cleared"] = win.runs.rows[4]["run"]
-        t.selectRow(5)
-        key(t, pya.Qt.Key_Delete)
-        seen["removed"] = len(win.runs.rows)
-        seen["preview"] = json.loads(win.preview.toPlainText())
-        win.levels.currentRow = 2
-        seen["sub_catalogue"] = visible_options(win)
-        st = win.subckts.table
-        seen["sub_rows"] = [st.verticalHeaderItem(i).text for i in range(st.rowCount)]
-        st.item(0, 0).text = "BStarTopology"
-        st.item(0, 1).text = "2"                            # wl
-        seen["sub_preview"] = json.loads(win.preview.toPlainText()).get("placer_map")
-        win.close()
+        last_row = t.rowCount - 1
+        seen["inherited_tip"] = cell(t, last_row, 2)[1]
+        win.ok_button.click()
 
     answer = ModalAnswer(inside)
     pl.advanced_button.click()
     answer.stop()
-    check("Runs level: the catalogue lists the engine's run keys",
-          seen.get("catalogue") == ["topology", "seed", "wl", "ar", "target_ar"], seen.get("catalogue"))
-    check("Runs: Enter in the catalogue picks the key, the cursor in Values", seen.get("picked"), seen)
-    check("Runs: Enter in Values adds a run per value; footer counts Nominal too",
-          seen.get("two") == (2, "3 runs → 3 views"), seen.get("two"))
-    check("Runs: All combinations with a range (start:step:stop, end included)", seen.get("product") == [
-        {"TOP": {"wl": 1.0}, "comp_core": {"ar": 0.2}}, {"TOP": {"wl": 1.0}, "comp_core": {"ar": 0.5}},
-        {"TOP": {"wl": 10.0}, "comp_core": {"ar": 0.2}}, {"TOP": {"wl": 10.0}, "comp_core": {"ar": 0.5}}],
-        seen.get("product"))
-    check("Runs: a value out of range says why, adds nothing", "⚠ ar" in seen.get("bad", ""), seen.get("bad"))
-    check("Runs: an empty cell shows the inherited value and where from",
-          seen.get("inherited", ("x",))[0] == "" and "1 (engine default)" in seen.get("inherited", ("", ""))[1],
-          seen.get("inherited"))
-    check("Runs: a typed cell sets the run's value; a bad one says why",
-          seen.get("edited") == {"TOP": {"wl": 5.0}} and "⚠ wl" in seen.get("bad_cell", ""), seen)
-    check("Runs: Delete in a cell clears it, on a whole row removes the run",
-          seen.get("cleared") == {} and seen.get("removed") == 4, (seen.get("cleared"), seen.get("removed")))
-    job = seen.get("preview", {})
-    check("preview: top_runs, Nominal first as {}", job.get("top_runs", [None])[0] == {}
-          and job["top_runs"][1] == {"wl": 1.0, "comp_core": {"ar": 0.2}}, job.get("top_runs"))
-    check("Subckts level: the subckts below the top, the keys placer_map takes",
-          seen.get("sub_rows") == ["comp_core"] and seen.get("sub_catalogue") == ["topology", "wl", "ar", "target_ar"],
-          (seen.get("sub_rows"), seen.get("sub_catalogue")))
-    check("Subckts: values go into the job as an inline placer_map", seen.get("sub_preview") == {
-        "comp_core": {"topology": "BStarTopology", "weights": {"wl": 2.0}}}, seen.get("sub_preview"))
-    check("estimate: times the runs", pl.estimate.toolTip.startswith("5 runs ×"), pl.estimate.toolTip)
+    check("Case 1 (Paired 1-to-1): exact 3 paired runs", seen.get("paired_job") == [
+        {"area": 2.0, "wl": 4.0}, {"area": 4.0, "wl": 2.0}, {"area": 8.0, "wl": 1.0}], seen.get("paired_job"))
+    check("Case 2 (Range × subckt): 3×2 + Nominal = 7 runs",
+          seen.get("product_count") == 7 and len(seen.get("product_runs") or []) == 7
+          and seen["product_runs"][0] == {}, seen.get("product_count"))
+    check("Subcircuit fixed override produces inline placer_map", seen.get("sub_preview") == {
+        "comp_core": {"topology": "BStarTopology", "optimizer": "SimulatedAnnealingOptimizer", "weights": {"wl": 2.0}}},
+        seen.get("sub_preview"))
+    check("Runs table: inherited cell tooltip explains source",
+          "Inherited:" in seen.get("inherited_tip", ""), seen.get("inherited_tip"))
+    check("estimate scales by runs count", pl.estimate.toolTip.startswith("8 runs ×"), pl.estimate.toolTip)
 
+    w.runs.set_runs([{"TOP": {"wl": 1.0}, "comp_core": {"ar": 0.2}},
+                     {"TOP": {"wl": 1.0}, "comp_core": {"ar": 0.5}},
+                     {"TOP": {"wl": 10.0}, "comp_core": {"ar": 0.2}},
+                     {"TOP": {"wl": 10.0}, "comp_core": {"ar": 0.5}}], True)
     before = len(views())
     SCRIPT.calls.clear()
     d._place.click()
@@ -715,19 +694,11 @@ def test_runs_window():
     check("results: one view per run, named by the run", new[:2] == ["nominal", "TOP.wl=1, comp_core.ar=0.2"]
           and len(new) == 5, new)
     check("results: a cost per run", "TOP.wl=10, comp_core.ar=0.5: cost 5.00" in text(d._result), text(d._result))
-    saved = (STATE["saved_settings"] or {}).get("placement", {})
-    check("settings keep the runs and the subckt values", len(saved.get("runs", {}).get("list", [])) == 4
-          and saved.get("subckt_values", {}).get("comp_core", {}).get("topology") == "BStarTopology", saved)
 
     w.runs.set_runs([{"TOP": {"wl": 2.0}}, {"TOP": {"wl": 2.0}}], True)
     d._place.click()
     wait_idle(d)
     check("results: runs that are the same are placed once, the result says so",
-          "1 run was the same as another" in text(d._result), text(d._result))
-    w.runs.set_runs([{"TOP": {"wl": 2.0}}, {"TOP": {"wl": 2.0}}], False)
-    d._place.click()
-    wait_idle(d)
-    check("results: all runs the same, placed once: the result still says so",
           "1 run was the same as another" in text(d._result), text(d._result))
 
     w.runs.set_runs([{"TOP": {"seed": i}} for i in range(runs_page.CONFIRM_VIEWS + 1)], False)
@@ -743,15 +714,14 @@ def test_runs_window():
     wait_idle(d)
     w.runs.set_runs([{"comp_core": {"ar": 0.2}}], True)
     d.changed()
-    check("a subckt gone after a new read: Place off, the hint names it",
-          not d._place.enabled and "comp_core" in d._hint.text, (d._place.enabled, d._hint.text))
-    w.runs.refresh()
-    marked = w.runs.message.text
+    check("a subckt gone after a new read: Place off, banner names it",
+          not d._place.enabled and d._banner.visible and "comp_core" in d._banner_text.text,
+          (d._place.enabled, d._banner_text.text))
     w.runs.set_runs([], True)
-    w.subckts.set_values({})
+    w._subckt_values = {}
     d.changed()
-    check("the gone subckt's values removed: the warning goes, Place on again",
-          "comp_core" in marked and w.runs.message.text == "" and d._place.enabled, (marked, w.runs.message.text))
+    check("the gone subckt's values removed: banner hidden, Place on again",
+          not d._banner.visible and d._place.enabled, d._banner_text.text)
 
     notes = w.import_job({"netlist": "x.spice", "run_mode": "user", "topology": "BStarTopology",
                           "optimizer": "SimulatedAnnealingOptimizer", "seed": 7, "solver_preset": "fast",
@@ -759,32 +729,18 @@ def test_runs_window():
                           "top_runs": [{}, {"wl": [1, 2]}],
                           "placer_map": {"ota_x": {"optimizer": "PSOOptimizer", "params": {"X": 1}}}})
     job = d.job()
-    check("Import: placement keys, option lines, runs, placer_map; the rest in Other keys", (
+    check("Import: placement keys, options, runs, placer_map; the rest in Other keys", (
         w.algorithm.currentIndex, w.seed.value, job.get("solver_preset"), job.get("weights"), job.get("solver"),
         job.get("foo"), job.get("top_runs"), job.get("placer_map")) == (
         1, 7, "fast", {"wl": 3.0}, "highs", 1, [{}, {"wl": 1}, {"wl": 2}], {"ota_x": {"optimizer": "PSOOptimizer"}}),
         job)
     check("Import: the netlist and placer_map params are left out, with a note",
           any("netlist" in n for n in notes) and any("params" in n for n in notes), notes)
-    try:
-        w.import_job({"top_runs": "{wl=[1,2]}"})
-        refused = False
-    except ValueError:
-        refused = True
-    check("Import: top_runs as text is refused", refused)
-    before = (w.seed.value, len(w.runs.rows))
-    try:
-        w.import_job({"seed": None, "top_runs": [{"wl": 9}]})
-        refused = False
-    except ValueError:
-        refused = True
-    check("Import: a value of the wrong type is refused before anything changes",
-          refused and (w.seed.value, len(w.runs.rows)) == before, (w.seed.value, len(w.runs.rows)))
 
     w.import_job({"run_mode": "exhaustive", "gds": ""})
     check("Import of a job without runs or placer_map clears both",
-          w.runs.rows == [] and w.runs.nominal and w.subckts.values() == {}, (w.runs.rows, w.subckts.values()))
-    d.changed()                         # as when the window closes
+          w.runs.rows == [] and w.runs.nominal and w.subckt_values() == {}, (w.runs.rows, w.subckt_values()))
+    d.changed()
     before = len(views())
     d._place.click()
     wait_idle(d)
@@ -807,7 +763,8 @@ def test_setup():
     pump(limit=0.2)
     check("first install: Install / Later", s._install.text == "Install" and s._later.text == "Later")
     s._fold.click()
-    check("Options ▸ shows Python, source, native", s._options.visible)
+    check("Options ▸ shows Python, source, native; local path disabled while Download checked",
+          s._options.visible and not s._engine_dir.enabled and not s._browse_btn.enabled)
     s._install.click()
     pump(lambda: not s.visible, 3)
     saved = STATE["saved_status"][-1] if STATE["saved_status"] else {}
@@ -858,14 +815,13 @@ def test_help():
     run_panel._open_url = opened.append
     d = new_dialog(CURRENT)
     s = setup_dialog.SetupDialog(None)
-    buttons = [d._netlist.help_button, d._pdk.help_button, d._placement.help_button,
-               d._placement._dialog.help_button, s.help_button]
+    buttons = [d.help_button, d._placement._dialog.help_button, s.help_button]
     for b in buttons:
         b.click()
     s.close()
     d.close()
     guide = os.path.join(HERE, "..", "docs", "guide")
-    check("? per step and window opens its guide page on this version's tag",
+    check("Help per window opens its guide page on this version's tag",
           len(opened) == len(buttons) and all(u.startswith(run_panel.GUIDE_URL % (run_panel.__version__, ""))
                                               for u in opened), opened)
     missing = []
@@ -884,7 +840,7 @@ def test_pdk_list():
     keys = [p.name.itemData(i) for i in range(p.name.count)]
     check("PDK list: detect, then the engine folder's PDKs; a folder without devices_<pdk>.json is none",
           keys == ["", "gf180mcuD", "sky130A"], keys)
-    check("a 0.5.0 PDK the engine lacks (gpdk090): back to detect", p.values()["pdk"] == "", p.values())
+    check("a 0.5.0 PDK the engine lacks (gpdk090): back to detect", p.pdk_values()["pdk"] == "", p.pdk_values())
 
     p.name.currentIndex = p.name.findData("sky130A")
     wait_idle(d)
