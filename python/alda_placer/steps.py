@@ -13,41 +13,10 @@ import os
 import pya
 
 from alda_placer import engine, params, pdks, placement, runner
-from alda_placer.run_panel import form_layout, guarded, wrapping_label
+from alda_placer.run_panel import fold_button, form_layout, guarded, path_row, row_widget, wrapping_label
 
 _AUTO = "(detect from the netlist)"
 _label = wrapping_label
-
-
-def _row_widget(parent) -> tuple:
-    """A widget holding an HBox, for QFormLayout.addRow: a bare layout passed there is not kept by
-    pya, so its widgets lost their place and piled up in the top-left corner."""
-    box = pya.QWidget(parent)
-    row = pya.QHBoxLayout(box)
-    row.setContentsMargins(0, 0, 0, 0)
-    return box, row
-
-
-def _path_row(parent, edit: pya.QLineEdit, on_browse) -> pya.QWidget:
-    box, row = _row_widget(parent)
-    row.addWidget(edit, 1)
-    browse = pya.QPushButton("Browse…", box)
-    browse.clicked += on_browse
-    row.addWidget(browse)
-    return box
-
-
-def _fold_button(parent, text: str, widget: pya.QWidget) -> pya.QPushButton:
-    """A toggle button that shows / hides widget (folded at start)."""
-    button = pya.QPushButton(text + " ▸", parent)
-    button.checkable = True
-    widget.visible = False
-
-    def toggled(on):
-        widget.visible = on
-        button.text = text + (" ▾" if on else " ▸")
-    button.toggled += toggled
-    return button
 
 
 def result_of(events: list) -> dict:
@@ -81,7 +50,7 @@ class NetlistStep(pya.QGroupBox):
         self.netlist = pya.QLineEdit(s.get("netlist", ""), self)
         self.netlist.placeholderText = "SPICE file (empty: a random demo netlist on sky130A)"
         self.netlist.editingFinished += self._edited
-        layout.addWidget(_path_row(self, self.netlist, self._browse))
+        layout.addWidget(path_row(self, self.netlist, self._browse))
         self.summary = _label("", self)
         layout.addWidget(self.summary)
 
@@ -100,7 +69,7 @@ class NetlistStep(pya.QGroupBox):
         self.params.toolTip = ("more parameter files, one path per line: JSON {name: number} or SPICE "
                                "(.param lines); later files win. Files the netlist includes, and files "
                                "next to it that define its missing parameters, are found by themselves")
-        params_box, params_row = _row_widget(self._options)
+        params_box, params_row = row_widget(self._options)
         params_row.addWidget(self.params, 1)
         add = pya.QPushButton("Add…", params_box)
         add.clicked += self._add_params
@@ -108,7 +77,7 @@ class NetlistStep(pya.QGroupBox):
         form.addRow("Parameter files:", params_box)
 
         row = pya.QHBoxLayout()
-        self.options_button = _fold_button(self, "Options", self._options)
+        self.options_button = fold_button(self, "Options", self._options)
         row.addWidget(self.options_button)
         row.addStretch(1)
         self.read_button = pya.QPushButton("Read again", self)

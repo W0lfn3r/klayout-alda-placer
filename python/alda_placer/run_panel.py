@@ -65,6 +65,37 @@ def form_layout(parent=None) -> pya.QFormLayout:
     return form
 
 
+def row_widget(parent) -> tuple:
+    """A widget holding an HBox, for QFormLayout.addRow: a bare layout passed there is not kept by
+    pya, so its widgets lost their place and piled up in the top-left corner."""
+    box = pya.QWidget(parent)
+    row = pya.QHBoxLayout(box)
+    row.setContentsMargins(0, 0, 0, 0)
+    return box, row
+
+
+def path_row(parent, edit: pya.QLineEdit, on_browse) -> pya.QWidget:
+    box, row = row_widget(parent)
+    row.addWidget(edit, 1)
+    browse = pya.QPushButton("Browse…", box)
+    browse.clicked += on_browse
+    row.addWidget(browse)
+    return box
+
+
+def fold_button(parent, text: str, widget: pya.QWidget) -> pya.QPushButton:
+    """A toggle button that shows / hides widget (folded at start)."""
+    button = pya.QPushButton(text + " ▸", parent)
+    button.checkable = True
+    widget.visible = False
+
+    def toggled(on):
+        widget.visible = on
+        button.text = text + (" ▾" if on else " ▸")
+    button.toggled += toggled
+    return button
+
+
 class LogWindow(pya.QDialog):
     """The log in its own window (not modal). Every line also goes to a text file (set_file), which
     Open log file / Open folder show in the system's own programs, so anyone can find it later."""

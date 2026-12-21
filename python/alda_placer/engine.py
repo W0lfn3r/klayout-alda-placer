@@ -92,7 +92,7 @@ def load_status() -> dict:
 
 
 def save_status(status: dict) -> None:
-    _save_json(_STATUS, status)
+    save_json(_STATUS, status)
 
 
 def load_settings() -> dict:
@@ -105,10 +105,10 @@ def load_settings() -> dict:
 
 
 def save_settings(settings: dict) -> None:
-    _save_json(_SETTINGS, settings)
+    save_json(_SETTINGS, settings)
 
 
-def _save_json(path: str, data: dict) -> None:
+def save_json(path: str, data: dict) -> None:
     os.makedirs(HOME, exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
