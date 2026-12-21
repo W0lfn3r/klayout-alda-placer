@@ -14,7 +14,7 @@ from typing import Optional, Tuple
 import pya
 
 from alda_placer import runs
-from alda_placer.run_panel import HelpButton, duration, guarded, wrapping_label
+from alda_placer.run_panel import duration, guarded, wrapping_label
 from alda_placer.settings_window import ALGORITHMS, WEIGHTS, SettingsWindow
 
 # preset -> (ILP time limit s, gap, warmup runs, SPSA s per run Python, native): engine SOLVER_PRESETS
@@ -51,7 +51,7 @@ class PlacementStep(pya.QGroupBox):
     def __init__(self, settings: dict, job_fn, on_close, parent=None):
         """job_fn(): the whole job as Place sends it (the window's preview); on_close(): after
         Advanced… closed (runs may name subckts the netlist lacks: Place off)."""
-        super().__init__("3   Placement", parent)
+        super().__init__("2   Placement", parent)
         s = dict(settings.get("placement", {}))
         s["options"] = _saved_options(s)
         layout = pya.QVBoxLayout(self)
@@ -70,11 +70,10 @@ class PlacementStep(pya.QGroupBox):
         self._quality[2].toolTip = "ILP up to 30 s per sub-model, 1 % gap, 8 warmups"
         row.addStretch(1)
         self.advanced_button = pya.QPushButton("Advanced…", self)
-        self.advanced_button.toolTip = "algorithm, seed, cost weights, the engine's options, the job"
+        self.advanced_button.autoDefault = False
+        self.advanced_button.toolTip = "Algorithm, weights, engine options, multi-run sweeps and per-subckt settings"
         self.advanced_button.clicked += self._open_advanced
         row.addWidget(self.advanced_button)
-        self.help_button = HelpButton("placement", self)
-        row.addWidget(self.help_button)
         layout.addLayout(row)
         self.gds = pya.QCheckBox("Write a GDS and open it in a new view", self)
         self.gds.checked = s.get("gds", True)
@@ -191,6 +190,16 @@ class PlacementStep(pya.QGroupBox):
         self.estimate.text = "Expected run time: up to about %s%s" % (
             duration(total), "" if self._blocks else " (exact once the netlist is read)")
         self.estimate.toolTip = "%s; %s" % (what, detail)
+        self._update_advanced_badge(n_runs)
+
+    def _update_advanced_badge(self, n_runs: int) -> None:
+        if n_runs > 1:
+            self.advanced_button.text = "Advanced… (%d runs)" % n_runs
+            return
+        overrides = len(self._dialog.option_values()) + len(self._dialog.subckts.values())
+        if self.algorithm.currentIndex != 0:
+            overrides += 1
+        self.advanced_button.text = "Advanced… (%d)" % overrides if overrides else "Advanced…"
 
 
 # --- after a run ---------------------------------------------------------------------------------
@@ -255,9 +264,9 @@ def open_gds(path: str, pdk: str, user_lyp: str, engine_dir: str, title: str = "
         mw.current_view().title = title
     lyp, source = layer_file(pdk, user_lyp, engine_dir)
     if not lyp:
-        return "no .lyp found for %s: default layer colours" % pdk
+        return "default layer colours"
     mw.current_view().load_layer_props(lyp)
-    return "layer colours: %s, %s" % (source, lyp)
+    return "layer colours: %s" % source
 
 
 def layer_file(pdk: str, user_lyp: str, engine_dir: str) -> Tuple[str, str]:

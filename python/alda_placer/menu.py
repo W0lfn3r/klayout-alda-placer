@@ -1,4 +1,4 @@
-"""Tools menu entry and toolbar button that open the placer dialog."""
+"""Tools menu entry and toolbar button that open the modeless placer window."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -6,6 +6,7 @@ from pathlib import Path
 import pya
 
 _ACTION = None      # keeps the action alive; KLayout holds only a weak reference
+_DIALOG = None      # keeps the modeless window alive until closed
 
 
 def install() -> None:
@@ -25,6 +26,20 @@ def install() -> None:
     menu.insert_item("@toolbar.end", "alda_placer_tb", _ACTION)
 
 
+def _clear_dialog(_result=None) -> None:
+    global _DIALOG
+    _DIALOG = None
+
+
 def _open_dialog() -> None:
+    global _DIALOG
+    if _DIALOG is not None and _DIALOG.visible:
+        _DIALOG.raise_()
+        _DIALOG.activateWindow()
+        return
     from alda_placer.dialog import PlacerDialog
-    PlacerDialog(pya.Application.instance().main_window()).exec_()
+    _DIALOG = PlacerDialog(pya.Application.instance().main_window())
+    _DIALOG.finished += _clear_dialog
+    _DIALOG.show()
+    _DIALOG.raise_()
+    _DIALOG.activateWindow()
