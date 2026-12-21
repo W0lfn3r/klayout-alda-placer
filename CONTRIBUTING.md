@@ -11,7 +11,8 @@ For users: [README.md](README.md). This file is for working on the plugin itself
 | `engine.lock` | engine release the plugin runs: the [engine repo](https://github.com/W0lfn3r/ALDA_placementOptimizer), tag, sha256 of its tarball, paths extracted, sha256 of the prebuilt `alda_native` wheels |
 | `tools/pin_engine.py` | writes a new engine tag and its hashes into `engine.lock` |
 | `tools/make_icon.py` | draws the icon (netlist page → placed devices) into `python/alda_placer/icon.png` and `grain.xml`'s `<icon>`; `python3 tools/make_icon.py [style]`, needs Pillow |
-| `tools/ui_check.py` | click-through test of the placer and engine windows inside KLayout, with a scripted fake engine (`klayout -nc -rx -r tools/ui_check.py`; exit 0 = all passed; touches none of your settings) |
+| `tools/ui_check.py` | click-through test of the placer and engine windows inside KLayout, with a scripted fake engine (`cp tools/ui_check.lyc "${TMPDIR:-/tmp}/ui_check.lyc" && klayout -c "${TMPDIR:-/tmp}/ui_check.lyc" -rx -r tools/ui_check.py`; exit 0 = all passed; touches none of your settings) |
+| `tools/ui_check.lyc` | KLayout config for `ui_check.py`: hides the start-up tip that would wait for a click; copied first, since KLayout rewrites it on exit |
 | `docs/ui_flow.gv` | Graphviz map of every button and pop-up: what it runs and which window it opens |
 | `python/alda_placer/` | KLayout-side code (menu, placer window and its steps, engine setup, runner, the engine's PDK list); kept compatible with Python 3.9 |
 

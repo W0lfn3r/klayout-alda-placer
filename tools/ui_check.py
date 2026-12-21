@@ -1,6 +1,10 @@
 """Click-through test of the placer window and the engine window, inside KLayout:
 
-    klayout -nc -rx -r tools/ui_check.py
+    cp tools/ui_check.lyc "${TMPDIR:-/tmp}/ui_check.lyc" && klayout -c "${TMPDIR:-/tmp}/ui_check.lyc" -rx -r tools/ui_check.py
+
+A copy of tools/ui_check.lyc, not -nc: KLayout's start-up tip about editor mode waits for a click
+before the script runs, and only a config can hide it. KLayout rewrites that config on exit, hence
+the copy.
 
 Presses the real buttons, answers the pop-ups and checks what each one did (docs/ui_flow.gv maps
 the same flows). Engine processes are replaced by scripted fakes that print engine events, so it
