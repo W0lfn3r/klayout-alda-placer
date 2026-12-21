@@ -16,7 +16,7 @@ from alda_placer import __version__, runner
 _POLL_MS = 100
 _PHASE_CHARS = 160          # the phase line shows the start of an error; the log has all of it
 GUIDE_URL = "https://github.com/W0lfn3r/klayout-alda-placer/blob/v%s/docs/guide/%s"
-HELP = {"netlist": "steps.md#1-netlist", "pdk": "steps.md#2-pdk",       # ? button -> guide page
+HELP = {"steps": "steps.md", "netlist": "steps.md#1-netlist", "pdk": "steps.md#2-pdk",
         "placement": "steps.md#3-placement", "advanced": "advanced.md", "setup": "setup.md#the-engine"}
 
 
@@ -81,15 +81,20 @@ def path_row(parent, edit: pya.QLineEdit, on_browse) -> pya.QWidget:
     box, row = row_widget(parent)
     row.addWidget(edit, 1)
     browse = pya.QPushButton("Browse…", box)
+    browse.autoDefault = False
     browse.clicked += on_browse
     row.addWidget(browse)
     return box
 
 
-def fold_button(parent, text: str, widget: pya.QWidget) -> pya.QPushButton:
-    """A toggle button that shows / hides widget (folded at start)."""
-    button = pya.QPushButton(text + " ▸", parent)
+def fold_button(parent, text: str, widget: pya.QWidget) -> pya.QToolButton:
+    """A flat toggle button that shows / hides widget (folded at start); QToolButton avoids
+    macOS painting checked QPushButtons in primary accent blue."""
+    button = pya.QToolButton(parent)
+    button.text = text + " ▸"
     button.checkable = True
+    button.autoRaise = True
+    button.toolButtonStyle = pya.Qt.ToolButtonTextOnly
     widget.visible = False
 
     def toggled(on):
@@ -114,18 +119,23 @@ class LogWindow(pya.QDialog):
         layout.addWidget(self._where)
         self._text = pya.QPlainTextEdit(self)
         self._text.readOnly = True
+        self._text.setFont(pya.QFontDatabase.systemFont(pya.QFontDatabase.FixedFont))
         layout.addWidget(self._text, 1)
         row = pya.QHBoxLayout()
         self._open_file = pya.QPushButton("Open log file", self)
+        self._open_file.autoDefault = False
         self._open_file.toolTip = "open log.txt in the system's text editor"
         self._open_file.clicked += self._show_file
         self._open_dir = pya.QPushButton("Open folder", self)
+        self._open_dir.autoDefault = False
         self._open_dir.toolTip = "the folder of this run: job, log, results"
         self._open_dir.clicked += self._show_dir
         self._copy = pya.QPushButton("Copy path", self)
+        self._copy.autoDefault = False
         self._copy.clicked += self._copy_path
         self._buttons = (self._open_file, self._open_dir, self._copy)
         self._close = pya.QPushButton("Close", self)
+        self._close.autoDefault = False
         self._close.clicked += lambda: self.hide()     # clicked(checked): hide() takes none
         for b in self._buttons:
             row.addWidget(b)
@@ -197,14 +207,14 @@ def _open_url(url: str) -> None:
     pya.QDesktopServices.openUrl(pya.QUrl(url))
 
 
-class HelpButton(pya.QToolButton):
-    """?: opens the guide page of its step or window (HELP) in the browser."""
+class HelpButton(pya.QPushButton):
+    """Help: opens the guide page of its window (HELP) in the browser."""
 
-    def __init__(self, page: str, parent):
-        super().__init__(parent)
+    def __init__(self, page: str, parent, label: str = "Help"):
+        super().__init__(label, parent)
         self.page = page
-        self.text = "?"
-        self.toolTip = "Help: the user guide's page on this (opens in the browser)"
+        self.autoDefault = False
+        self.toolTip = "Open the user guide in the browser"
         self.clicked += self._open
 
     @guarded
@@ -229,6 +239,7 @@ class RunPanel(pya.QWidget):
         row = pya.QHBoxLayout()
         self._phase = wrapping_label("", self)
         self._cancel = pya.QPushButton("Cancel", self)
+        self._cancel.autoDefault = False
         self._cancel.clicked += self.cancel
         self._cancel.visible = False
         row.addWidget(self._phase, 1)

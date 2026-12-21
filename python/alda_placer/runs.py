@@ -8,7 +8,8 @@ import itertools
 from typing import Dict, List, Optional, Tuple
 
 TOP = "TOP"
-ALL_COMBINATIONS, ONE_AT_A_TIME = "All combinations", "One at a time"
+ALL_COMBINATIONS, PAIRED, ONE_AT_A_TIME = "All combinations", "Paired (1-to-1)", "One at a time"
+COMBINE_MODES = (ALL_COMBINATIONS, PAIRED, ONE_AT_A_TIME)
 # placer_map can hold these run keys of a subckt (the rest needs engine constants: not offered)
 SUBCKT_KEYS = ("topology", "optimizer", "area", "wl", "ar", "target_ar", "ar_tol")
 WEIGHT_KEYS = ("area", "wl", "ar", "target_ar", "ar_tol")
@@ -68,6 +69,40 @@ def add_sweep(runs: List[dict], scope: str, key: str, values: list, mode: str) -
         new.setdefault(scope, {})[key] = v
         out.append(new)
     return out
+
+
+def expand_sweeps(sweeps: List[dict], mode: str) -> Tuple[List[dict], str]:
+    """Expand [{scope, key, values}] into explicit runs and an optional warning string.
+    All combinations: Cartesian product; Paired (1-to-1): zip by index; One at a time: union."""
+    active = [s for s in sweeps if s.get("values")]
+    if not active:
+        return [], ""
+    if mode == ONE_AT_A_TIME:
+        return [{s["scope"]: {s["key"]: v}} for s in active for v in s["values"]], ""
+    if mode == PAIRED:
+        counts = [len(s["values"]) for s in active]
+        n = min(counts)
+        warn = ""
+        if n != max(counts):
+            parts = ", ".join("%s.%s has %d" % (s["scope"], s["key"], len(s["values"])) for s in active)
+            warn = "Paired (1-to-1) needs equal counts: %s (paired first %d)." % (parts, n)
+        out = []
+        for i in range(n):
+            run: Dict[str, dict] = {}
+            for s in active:
+                run.setdefault(s["scope"], {})[s["key"]] = s["values"][i]
+            out.append(run)
+        return out, warn
+    out = [{}]
+    for s in active:
+        nxt = []
+        for run in out:
+            for v in s["values"]:
+                new = {sc: dict(kv) for sc, kv in run.items()}
+                new.setdefault(s["scope"], {})[s["key"]] = v
+                nxt.append(new)
+        out = nxt
+    return out, ""
 
 
 def columns(runs: List[dict]) -> List[Tuple[str, str]]:
