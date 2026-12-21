@@ -66,10 +66,10 @@ digraph alda_placer_ui {
       b_engine  [label="Engine…\n(off while running)"];
       b_log     [label="Log…"];
       b_place   [label="Place\n(off: no engine, busy;\nempty netlist = demo run)"];
-      w_warn    [label="Warning box:\nextra job keys are no JSON object\n(no run)", shape=note, fillcolor="#fffbe6"];
+      w_warn    [label="Warning box:\nOther keys (JSON) is no JSON object\n(no run)", shape=note, fillcolor="#fffbe6"];
       w_error   [label="Warning box:\ninternal error + traceback\n(any slot that raised)", shape=note, fillcolor="#fffbe6"];
       b_close   [label="Close"];
-      pl_run    [label="engine main.py\n(job of the 3 steps + extra keys)", shape=ellipse, fillcolor="#ffffff"];
+      pl_run    [label="engine main.py\n(job of the 3 steps + option lines\n+ other keys)", shape=ellipse, fillcolor="#ffffff"];
       pl_result [label="result above the status line:\narea, HPWL, cost; GDS opened\nin a new KLayout view with the\nlayer colours of step 2", shape=ellipse, fillcolor="#e3f5e3"];
       cl_save   [label="save settings.json,\nkill a running process,\nclose log / devices windows\n(also on Esc / window X)", shape=ellipse, fillcolor="#ffffff"];
     }
@@ -77,7 +77,16 @@ digraph alda_placer_ui {
 
   // ---------------------------------------------------------------- pop-up windows
   w_devices [label="Devices window\n(table of blocks, groups,\ndummies, dropped)", shape=note, fillcolor="#fffbe6"];
-  w_adv     [label="Advanced settings window\nalgorithm, seed, weights,\nengine options, extra JSON\n[OK]", shape=note, fillcolor="#fffbe6"];
+  subgraph cluster_adv {
+    label="Advanced settings window (settings_window.SettingsWindow, modal)"; style="rounded"; color="#4a6fd0";
+    w_adv     [label="levels: Global\nalgorithm, seed, cost weights\n[OK]"];
+    ad_filter [label="filter (Ctrl+F)\nUp/Down pick, Enter adds,\nEsc closes the window"];
+    ad_cat    [label="catalogue: the engine's options\n(no plugin keys), help of the pick\n(Enter / double-click adds)"];
+    ad_line   [label="option line: name | value | ×"];
+    ad_extra  [label="Other keys (JSON) ▸"];
+    ad_prev   [label="Job sent to the engine\n(read-only, live)", shape=ellipse, fillcolor="#ffffff"];
+    ad_list   [label="option list: options.json cache\n(main.py path + mtime), else\nmain.py --describe-options in the\nbackground at opening / after Engine…;\nfails: filter off, reason as tooltip", shape=ellipse, fillcolor="#ffffff"];
+  }
   w_file    [label="system file dialog", shape=note, fillcolor="#fffbe6"];
 
   subgraph cluster_log {
@@ -154,12 +163,19 @@ digraph alda_placer_ui {
   pdk_order  -> pl_result  [label="also used\nwhen the GDS opens", style=dashed];
 
   pl_quality -> pl_est;
-  w_adv      -> pl_est     [label="algorithm, warmups, engine\noptions change it live", style=dashed, constraint=false];
+  w_adv      -> pl_est     [label="algorithm, warmup runs\nline change it live", style=dashed, constraint=false];
+  ad_list    -> ad_cat     [style=dashed];
+  ad_filter  -> ad_cat     [label="filters"];
+  ad_cat     -> ad_line    [label="Enter: line at the default,\nfocus on its value"];
+  ad_line    -> ad_filter  [label="Esc", style=dotted];
+  ad_line    -> ad_cat     [label="×: back in the list", style=dotted];
+  ad_line    -> ad_prev    [style=dashed];
+  ad_extra   -> ad_prev    [style=dashed];
   pl_adv     -> w_adv      [style=dotted];
   w_adv      -> pl_est     [label="OK", style=dashed];
 
-  b_place    -> pl_run     [label="extra JSON ok,\nengine ready"];
-  b_place    -> w_warn     [label="bad extra JSON", style=dotted];
+  b_place    -> pl_run     [label="other keys ok,\nengine ready"];
+  b_place    -> w_warn     [label="bad other keys", style=dotted];
   b_place    -> su_head    [label="engine not ready\n(can_start)", style=dotted, lhead=cluster_setup];
   pl_gds     -> pl_run     [label="gds key when ticked", style=dashed];
   pl_run     -> pl_result  [label="ok", style=dashed];

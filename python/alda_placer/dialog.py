@@ -8,9 +8,11 @@ import os
 
 import pya
 
-from alda_placer import __version__, engine, placement, runner
+from alda_placer import __version__, engine, options, placement, runner
 from alda_placer.run_panel import RunPanel, guarded, wrapping_label
 from alda_placer.steps import DevicesWindow, NetlistStep, PdkStep, result_of, stage_done
+
+_POLL_MS = 100
 
 
 class PlacerDialog(pya.QDialog):
@@ -24,10 +26,15 @@ class PlacerDialog(pya.QDialog):
         self.subckts = []               # of the last read netlist
         self._busy = False
         self._devices_path = None
+        self._options_run = None        # the engine listing its options (options.command)
+        self._options_lines, self._options_dir = [], ""
+        self._options_timer = pya.QTimer(self)
+        self._options_timer.interval = _POLL_MS
+        self._options_timer.timeout += self._poll_options
         layout = pya.QVBoxLayout(self)
         self._netlist = NetlistStep(self, self)
         self._pdk = PdkStep(self, self)
-        self._placement = placement.PlacementStep(self.settings, self)
+        self._placement = placement.PlacementStep(self.settings, self.job, self)
         for step in (self._netlist, self._pdk, self._placement):
             layout.addWidget(step)
         self._result = wrapping_label("", self)
@@ -83,6 +90,11 @@ class PlacerDialog(pya.QDialog):
         n, p = self._netlist.values(), self._pdk.values()
         job = {"netlist": n["netlist"], "top": n["top"], "params": self._netlist.job_params(), "pdk": p["pdk"]}
         return {k: v for k, v in job.items() if v}
+
+    def job(self) -> dict:
+        """The whole job Place sends: the placement keys, the netlist and PDK keys, then Other
+        keys (JSON); ValueError when those are no JSON object."""
+        return {**self._placement.job(), **self.job_inputs(), **self._placement.extra_job()}
 
     def idle(self) -> bool:
         return not self._busy
@@ -156,7 +168,9 @@ class PlacerDialog(pya.QDialog):
         """At opening: the setup when the engine is missing or outdated, else read the netlist."""
         if not self.engine_ready():
             self._open_setup()
-        elif self.netlist():
+            return
+        self._load_options()
+        if self.netlist():
             self._netlist.read()
 
     @guarded
@@ -164,25 +178,64 @@ class PlacerDialog(pya.QDialog):
         if not self.idle():
             return
         from alda_placer.setup_dialog import SetupDialog
+        self._stop_options()                # the engine may change under it
         SetupDialog(self).exec_()
         self._pdk.reload_names()
+        self._load_options()
         self.changed()
         if self.engine_ready() and self.netlist():
             self._netlist.read()
+
+    def _load_options(self) -> None:
+        """The engine's option list for the Advanced… window: cached, else asked in the background."""
+        self._stop_options()
+        if not self.engine_ready():
+            self._placement.set_options(None, "the engine is not installed")
+            return
+        data = options.cached(self.engine_dir())
+        if data is not None:
+            self._placement.set_options(data, None)
+            return
+        self._placement.set_options(None, None)
+        self._options_lines = []
+        self._options_dir = self.engine_dir()
+        self._options_run = runner.Process(options.command(self._options_dir))
+        self._options_timer.start()
+
+    @guarded
+    def _poll_options(self) -> None:
+        self._options_lines += self._options_run.lines()
+        code = self._options_run.returncode()
+        if code is None:
+            return
+        self._stop_options()
+        try:
+            data = options.parse(self._options_lines)
+            options.save(self._options_dir, data)
+        except (ValueError, OSError) as e:
+            self._placement.set_options(None, "main.py --describe-options (exit %d): %s" % (code, e))
+            return
+        self._placement.set_options(data, None)
+
+    def _stop_options(self) -> None:
+        self._options_timer.stop()
+        if self._options_run is not None:
+            self._options_run.cancel()
+            self._options_run = None
 
     # --- Place ----------------------------------------------------------------------------------
 
     @guarded
     def _start(self) -> None:
         try:
-            extra = self._placement.extra_job()
+            job = self.job()
         except ValueError as e:
-            pya.QMessageBox.warning(self, "ALDA Placer", "The extra job keys (Placement → Advanced…) "
+            pya.QMessageBox.warning(self, "ALDA Placer", "Other keys (JSON) in Placement → Advanced… "
                                     "are not a JSON object: %s" % e)
             return
         if not self.can_start():
             return
-        job = {**self._placement.job(), **self.job_inputs(), **extra}
+        job = self.job()                    # the setup window may have changed the engine
         self.panel.clear()
         self._result.text = ""
         self.start(runner.EngineRun(self.engine_dir(), job), self._run_done)
@@ -206,6 +259,7 @@ class PlacerDialog(pya.QDialog):
     @guarded
     def _on_finished(self, _result) -> None:
         self._save_settings()
+        self._stop_options()
         self.panel.stop()
         self._devices.close()
 

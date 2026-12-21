@@ -129,9 +129,13 @@ limit + warmup time) + ~5 s); most sub-models finish well before their limit.
   - algorithm: ILP with warmups (default); B*-tree or sequence pair with simulated annealing;
     particle swarm; or exhaustive (all four, the best wins);
   - seed and cost weights;
-  - engine options: warmup strategy and runs, ILP solver, symmetry mode, native kernels,
-    **Drop devices without a valid block**;
-  - extra job keys that override everything (e.g. `{"num_blocks": 20}` for the demo netlist).
+  - the engine's options, listed by the engine itself with their help: type in the filter
+    (Ctrl+F), pick one with Up/Down, Enter adds it at its default; set the value, Esc goes back
+    to the filter. **×** removes an option again (the engine's default applies). Examples:
+    warmup strategy and runs, ILP solver, symmetry mode, native kernels, `drop_unknown`,
+    `num_blocks` (devices of the demo netlist);
+  - **Other keys (JSON)**: job keys the list does not have, applied last;
+  - **Job sent to the engine**: the whole job as **Place** sends it.
 
 **Place** runs the job. Afterwards, above the status line: the area, the wirelength (HPWL:
 half-perimeter wirelength of all nets), the width / height ratio and the cost. Exhaustive runs
@@ -174,8 +178,7 @@ Both ship with the engine, with the PDK's own KLayout PCells: nothing to install
 | gf180mcuD (GlobalFoundries 180 nm) | 53: MOS (3.3 V, 5 V, 6 V incl. native), MOS caps, MIM cap (metal 4–5), poly / diffusion / well / metal resistors, diodes, NPN / PNP, eFuse |
 
 A device the PDK's PCells cannot draw (e.g. sky130 20 V MOS, VPP caps, BJTs) stops the netlist
-read with the reason; **Advanced… → Drop devices without a valid block** places the rest without
-it.
+read with the reason; the option `drop_unknown` in **Advanced…** places the rest without it.
 
 ## Adding a PDK
 
@@ -217,7 +220,7 @@ A downloaded engine is replaced on every update, so put your PDK into a local en
 | Netlist read: "models missing from <pdk>" | the PDK chosen in step 2 is not the netlist's: choose *(detect from the netlist)* |
 | Device sizes missing or "undefined parameter" | the netlist's parameter file was not found: the log's *Parameters:* lines say where it was looked for; add it under Options → Parameter files |
 | GDS opens with default colours | no `.lyp` found for the PDK: **Layer colours…** in step 2 |
-| Run ends with "rejected by the engine (exit 2)" | a job key the engine does not know (an extra job key, or a 0.5.0 one with a newer engine): see the log line and the engine's [job contract](https://github.com/W0lfn3r/ALDA_placementOptimizer/blob/master/docs/engine_contract.md) |
+| Run ends with "rejected by the engine (exit 2)" | a job key the engine does not know (one in **Other keys (JSON)**, or a 0.5.0 one with a newer engine): see the log line and the engine's [job contract](https://github.com/W0lfn3r/ALDA_placementOptimizer/blob/master/docs/engine_contract.md) |
 | Updated from 0.5.0 | `~/.klayout/alda_placer/pdk/` (dictionaries and rules of 0.5.0) is no longer used and can be deleted |
 | Anything else | each engine call has a folder in `~/.klayout/alda_placer/runs/` with `job.json` and `run.jsonl` (all events); an internal error of the dialog shows its traceback in a message box |
 

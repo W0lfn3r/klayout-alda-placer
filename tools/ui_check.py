@@ -20,7 +20,7 @@ import pya
 HERE = os.path.dirname(os.path.abspath(globals().get("__file__") or os.path.join(os.getcwd(), "tools", "x")))
 sys.path.insert(0, os.path.join(HERE, "..", "python"))
 
-from alda_placer import engine, engine_setup, runner  # noqa: E402
+from alda_placer import engine, engine_setup, options, runner  # noqa: E402
 from alda_placer import dialog as dialog_mod  # noqa: E402
 from alda_placer import setup_dialog  # noqa: E402
 
@@ -171,6 +171,8 @@ ENGINE_LYP = os.path.join(ENGINE, "WorkDir", "pdk", "sky130A", "libs.tech", "kla
 open(ENGINE_LYP, "w").write(LYP % ("66/20@1", "poly"))
 USER_LYP = os.path.join(TMP, "mine.lyp")
 open(USER_LYP, "w").write(LYP % ("66/20@1", "my poly"))
+os.makedirs(os.path.join(ENGINE, "WorkDir", "scripts"))
+open(engine.main_script(ENGINE), "w").write("# fake main.py: its mtime keys the option-list cache\n")
 NETLIST = os.path.join(TMP, "ota.spice")
 open(NETLIST, "w").write(".subckt ota a b\nM1 a b 0 0 nfet\n.ends\n")
 
@@ -208,6 +210,36 @@ class FakeProcess:
 
 
 setup_dialog.Process = FakeProcess
+
+
+def _opt(key, kind, default, help_text, **kw):
+    return dict(key=key, flag="--" + key.replace("_", "-"), kind=kind, default=default, help=help_text, **kw)
+
+
+OPTION_LIST = {"schema": 1, "program": "main.py", "engine_version": "unknown", "engine_commit": "unknown",
+               "options": [_opt("seed", "int", 42, "Random seed"),
+                           _opt("num_blocks", "int", 15, "Devices of the random netlist"),
+                           _opt("route", "bool", False, "Routing stage: only a warning"),
+                           _opt("drop_unknown", "bool", False, "Drop devices without a valid block"),
+                           _opt("warmup_n_runs", "int", -1, "Number of parallel warmup runs"),
+                           _opt("placer_map", "path", "", "JSON file per subckt"),
+                           _opt("solver", "choice", "auto", "ILP solver", choices=["auto", "highs", "gurobi"]),
+                           _opt("native", "choice", "auto", "Native kernels", choices=["auto", "off"])]}
+
+
+class FakeDescribe(FakeProcess):
+    """The placer window's Process: main.py --describe-options (describe = ok | fail)."""
+    describe = "ok"
+    runs = 0
+
+    def __init__(self, argv, cwd=None, env=None):
+        FakeDescribe.runs += 1
+        self._fail = FakeDescribe.describe != "ok"
+        self._lines = ["a warning on stderr"] + ([] if self._fail else [json.dumps(OPTION_LIST)])
+
+
+runner.Process = FakeDescribe
+options.CACHE = os.path.join(TMP, "options.json")
 
 
 # --- scenarios -----------------------------------------------------------------------------------
@@ -332,10 +364,11 @@ def test_netlist_and_pdk():
 
 def test_place_log_cancel_close():
     d = new_dialog(CURRENT, {"netlist": "", "pdk": "sky130A", "lyp": {"sky130A": USER_LYP},
-                             "placement": {"preset": "fast", "solver": "bogus"}})
+                             "placement": {"preset": "fast", "options": {"solver": "bogus"}}})
     pump(limit=0.2)
-    check("unknown saved solver: the window still opens (auto)", d._placement.solver.currentText == "auto")
     pl = d._placement
+    check("saved solver 'bogus': the window still opens, the solver row starts at auto",
+          pl._dialog.option_values().get("solver") == "auto", pl._dialog.option_values())
     before = pl.estimate.text
     pl._quality[2].click()
     check("Quality Precise changes the estimate", pl.estimate.text != before, pl.estimate.text)
@@ -420,6 +453,134 @@ def test_place_log_cancel_close():
         and not any(k in s for k in ("pdk_root", "extract")) and s["placement"]["preset"] == "precise"
         and s["lyp"] == {"sky130A": USER_LYP}, sorted(s))
     check("Close: log window closed too", not log.visible)
+
+
+def key(widget, k, text=""):
+    pya.QCoreApplication.sendEvent(widget, pya.QKeyEvent(pya.QEvent.KeyPress, int(k), pya.Qt.NoModifier, text))
+    pump(limit=0.05)
+
+
+def visible_options(w):
+    return [w.catalogue.item(i).text for i in range(w.catalogue.count) if not w.catalogue.item(i).hidden]
+
+
+def test_advanced_window():
+    if os.path.exists(options.CACHE):
+        os.remove(options.CACHE)
+    FakeDescribe.runs = 0
+    d = new_dialog(CURRENT, {"netlist": "", "pdk": "", "placement": {"preset": "balanced"}})
+    pump(lambda: d._placement._dialog._list is not None, 2)
+    pl, w = d._placement, d._placement._dialog
+    check("opening: the engine lists its options once, in the background; cached",
+          FakeDescribe.runs == 1 and os.path.isfile(options.CACHE), FakeDescribe.runs)
+    check("catalogue: the engine's options without the plugin's own keys (seed)",
+          visible_options(w) == ["num_blocks", "route", "drop_unknown", "warmup_n_runs", "placer_map", "solver",
+                                 "native"], visible_options(w))
+    d.reject()
+    d = new_dialog(CURRENT, {"netlist": "", "pdk": "", "placement": {"preset": "balanced"}})
+    pump(limit=0.3)
+    check("next opening: the cached list, no engine call", FakeDescribe.runs == 1
+          and d._placement._dialog._list is not None, FakeDescribe.runs)
+    pl, w = d._placement, d._placement._dialog
+    before = pl.estimate.toolTip
+    seen = {}
+
+    def inside(win):
+        win.filter.text = "warm"
+        seen["filtered"] = visible_options(win)
+        seen["help"] = win.help.text
+        key(win.filter, pya.Qt.Key_Return)
+        seen["line"] = "warmup_n_runs" in win.option_values()
+        focus = pya.QApplication.focusWidget()
+        seen["focus"] = isinstance(focus, pya.QSpinBox) or (focus is not None and "SpinBox" in type(focus).__name__)
+        seen["gone"] = "warmup_n_runs" not in visible_options(win) and win.filter.text == ""
+        win._lines["warmup_n_runs"][1].value = 2
+        seen["preview"] = json.loads(win.preview.toPlainText())
+        key(focus, pya.Qt.Key_Escape)
+        seen["esc_value"] = win.visible and win.filter.hasFocus()
+        win.filter.text = "o"
+        first = win.catalogue.currentRow
+        key(win.filter, pya.Qt.Key_Down)
+        seen["down"] = win.catalogue.currentRow != first
+        win.filter.text = "solver"
+        key(win.filter, pya.Qt.Key_Return)
+        win._lines["solver"][1].currentIndex = 1
+        win._lines["solver"][2].click()
+        pump(limit=0.05)
+        seen["removed"] = "solver" not in win.option_values() and "solver" in visible_options(win)
+        win.extra.setPlainText("[1]")
+        seen["bad_extra"] = win.preview.toPlainText()
+        win.extra.setPlainText("{}")
+        win.filter.setFocus()
+        key(win.filter, pya.Qt.Key_Escape)
+        seen["esc_filter"] = not win.visible
+
+    answer = ModalAnswer(inside)
+    pl.advanced_button.click()
+    answer.stop()
+    check("filter: only matching options, the help of the picked one",
+          seen.get("filtered") == ["warmup_n_runs"] and "parallel warmup runs" in seen.get("help", ""), seen)
+    check("Enter: a line at the default, focus on its value, gone from the list",
+          seen.get("line") and seen.get("focus") and seen.get("gone"), seen)
+    job = seen.get("preview", {})
+    check("preview: the whole job (option lines, quality, no PDK root)", job.get("warmup_n_runs") == 2
+          and job.get("solver_preset") == "balanced" and "pdk_root" not in job, job)
+    check("Esc in a value: back to the filter, window stays", seen.get("esc_value"), seen)
+    check("Down in the filter picks the next option", seen.get("down"), seen)
+    check("× removes the line, the option is back in the list", seen.get("removed"), seen)
+    check("preview with bad Other keys says so", "not a JSON object" in seen.get("bad_extra", ""), seen)
+    check("Esc in the filter closes the window", seen.get("esc_filter"), seen)
+
+    def close_from_seed(win):
+        win.seed.setFocus()
+        win.close()
+        seen["x_closes"] = not win.visible
+    answer = ModalAnswer(close_from_seed)
+    pl.advanced_button.click()
+    answer.stop()
+    check("the window's own close button closes it, focus anywhere", seen.get("x_closes"), seen)
+    check("warmup runs line changes the estimate", pl.estimate.toolTip != before and "2 warmups" in pl.estimate.toolTip,
+          pl.estimate.toolTip)
+    SCRIPT.calls.clear()
+    d._place.click()
+    wait_idle(d)
+    job = SCRIPT.calls[-1][1] if SCRIPT.calls else {}
+    check("Place: option lines reach the job", job.get("warmup_n_runs") == 2 and "solver" not in job, job)
+    d.reject()
+
+    old = {"netlist": "", "pdk": "", "extra_job": '{"num_blocks": 20, "foo": 1}',
+           "placement": {"preset": "fast", "advanced": True, "solver": "highs", "warmup_strategy": "",
+                         "warmup_n_runs": 3, "sym_mode": "balanced", "native": "auto", "drop_unknown": False}}
+    d = new_dialog(CURRENT, old)
+    pump(limit=0.3)
+    v = d._placement._dialog.option_values()
+    check("0.5.0 settings, Engine options checked: its keys become lines", v == {
+        "solver": "highs", "warmup_n_runs": 3, "sym_mode": "balanced", "native": "auto", "drop_unknown": False,
+        "num_blocks": 20}, v)
+    check("old extra keys: known ones become lines, the rest stays in Other keys",
+          json.loads(d._placement.extra.toPlainText()) == {"foo": 1}, d._placement.extra.toPlainText())
+    d.reject()
+    d = new_dialog(CURRENT, dict(old, extra_job="", placement=dict(old["placement"], advanced=False)))
+    pump(limit=0.3)
+    check("0.5.0 settings, Engine options unchecked: no lines", d._placement._dialog.option_values() == {},
+          d._placement._dialog.option_values())
+    d.reject()
+
+    os.remove(options.CACHE)
+    FakeDescribe.describe = "fail"
+    d = new_dialog(CURRENT, {"netlist": "", "pdk": "", "placement": {"options": {"route": True}}})
+    pump(limit=0.3)
+    w = d._placement._dialog
+    check("list fails: filter off, the reason in its tooltip, no cache",
+          not w.filter.enabled and "describe-options" in w.filter.toolTip and not os.path.exists(options.CACHE),
+          (w.filter.enabled, w.filter.toolTip))
+    SCRIPT.calls.clear()
+    d._place.click()
+    wait_idle(d)
+    job = SCRIPT.calls[-1][1] if SCRIPT.calls else {}
+    check("list fails: saved options still reach the job", job.get("route") is True, job)
+    FakeDescribe.describe = "ok"
+    d.reject()
 
 
 def test_setup():
@@ -527,7 +688,8 @@ def test_pdk_list():
 
 
 def main():
-    for test in (test_startup, test_netlist_and_pdk, test_pdk_list, test_place_log_cancel_close, test_setup):
+    for test in (test_startup, test_netlist_and_pdk, test_pdk_list, test_place_log_cancel_close,
+                 test_advanced_window, test_setup):
         print("== %s" % test.__name__, flush=True)
         try:
             test()
