@@ -11,16 +11,16 @@ What it does not do:
 
 ## Reading order
 
-New here? The README's [Quick start](../../README.md#quick-start) places a netlist in four steps
-(an empty **1 Netlist** places a demo netlist). Then read the pages in this order:
+New here? The README's [Quick start](../../README.md#quick-start) places a netlist in three steps
+(**Try demo netlist →** places a demo netlist without a file). Then read the pages in this order:
 
 | Page | What it covers |
 |---|---|
 | [Setup](setup.md) | install, the engine window, OS notes, update and uninstall |
-| [The three steps](steps.md) | **1 Netlist**, **2 PDK**, **3 Placement**, and **Place** |
-| [Advanced…](advanced.md) | the **Advanced…** window: **Global**, **Runs**, **Subckts (all runs)**, Export / Import |
+| [The placer window](steps.md) | **1 Netlist & PDK**, **2 Placement**, and **Place** |
+| [Advanced…](advanced.md) | **Setup & Hierarchy** (Global, TOP, subcircuits), **Runs**, **Show JSON ▸**, Export / Import |
 | [The placed layout](layout.md) | cells, instance properties, airwires, several runs, what to check |
 | [Troubleshooting](troubleshooting.md) | common errors, the run folders, how to report a bug |
 | [Adding a PDK](adding-pdk.md) | where a new PDK goes |
 
-The **?** buttons in the plugin open the page of the step or window they sit in.
+The **Help** buttons in the plugin open the guide page of their window.

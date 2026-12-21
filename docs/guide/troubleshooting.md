@@ -6,11 +6,11 @@
 | Setup fails at the environment step on Debian/Ubuntu | `ensurepip` missing: `sudo apt install python3.1x-venv` |
 | Setup fails at the download | no internet or a proxy: the engine window's log shows the URL; a local engine folder also works |
 | Netlist read: "no single PDK knows all models" | the netlist uses models of no shipped PDK (or of two): the message lists each model and the PDKs that know it. Fix the netlist, or add the PDK ([Adding a PDK](adding-pdk.md)) |
-| Netlist read: "models missing from <pdk>" | the PDK chosen in step 2 is not the netlist's: choose *(detect from the netlist)* |
-| Device sizes missing or "undefined parameter" | the netlist's parameter file was not found: the log's *Parameters:* lines say where it was looked for; add it under **Options** → **Parameter files** in **1 Netlist** |
-| GDS opens with default colours | no `.lyp` found for the PDK: **Layer colours…** in step 2 |
+| Netlist read: "models missing from <pdk>" | the PDK chosen in **1 Netlist & PDK** is not the netlist's: choose *(detect from the netlist)* |
+| Device sizes missing or "undefined parameter" | the netlist's parameter file was not found: the log's *Parameters:* lines say where it was looked for; add it under **Options ▸** → **Parameter files** in **1 Netlist & PDK** |
+| GDS opens with default colours | no `.lyp` found for the PDK: **Options ▸** → **Layer colours…** in **1 Netlist & PDK** |
 | Run ends with "rejected by the engine (exit 2)" | a job key the engine does not know (one in **Other keys (JSON)**, or a 0.5.0 one with a newer engine): see the log line and the engine's [job contract](https://github.com/W0lfn3r/ALDA_placementOptimizer/blob/master/docs/engine_contract.md) |
-| **Place** off: "Placement → Advanced… names subckts the netlist does not have" | a run or **Subckts (all runs)** names a subckt the netlist read last does not have (marked ⚠): clear those values, or read the right netlist |
+| **Place** off: top banner names missing subcircuits | **Advanced…** (**Setup & Hierarchy** or **Runs**) names a subckt the netlist read last does not have (marked ⚠): clear those values, or read the right netlist |
 | Updated from 0.5.0 | `~/.klayout/alda_placer/pdk/` (dictionaries and rules of 0.5.0) is no longer used and can be deleted |
 | An internal error of the dialog | a message box shows its traceback |
 

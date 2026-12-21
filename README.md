@@ -37,10 +37,10 @@ On Windows the folder is `%USERPROFILE%\KLayout\salt\alda_placer`.
 ## User guide
 
 [docs/guide](docs/guide/index.md): [Setup](docs/guide/setup.md),
-[The three steps](docs/guide/steps.md), [Advanced…](docs/guide/advanced.md) (several runs, values
-per subckt), [The placed layout](docs/guide/layout.md),
+[The placer window](docs/guide/steps.md), [Advanced…](docs/guide/advanced.md) (several runs,
+values per subckt), [The placed layout](docs/guide/layout.md),
 [Troubleshooting](docs/guide/troubleshooting.md), [Adding a PDK](docs/guide/adding-pdk.md). The
-**?** buttons in the plugin open the page of their step.
+**Help** buttons in the plugin open the guide page of their window.
 
 ## Supported PDKs
 
@@ -52,7 +52,7 @@ Both ship with the engine, with the PDK's own KLayout PCells: nothing to install
 | gf180mcuD (GlobalFoundries 180 nm) | 53: MOS (3.3 V, 5 V, 6 V incl. native), MOS caps, MIM cap (metal 4–5), poly / diffusion / well / metal resistors, diodes, NPN / PNP, eFuse |
 
 A device the PDK's PCells cannot draw (e.g. sky130 20 V MOS, VPP caps, BJTs) stops the netlist
-read; [1 Netlist](docs/guide/steps.md#1-netlist) says how to place the rest.
+read; [1 Netlist & PDK](docs/guide/steps.md#1-netlist--pdk) says how to place the rest.
 
 ## Limits
 

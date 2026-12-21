@@ -16,8 +16,7 @@ from alda_placer import __version__, runner
 _POLL_MS = 100
 _PHASE_CHARS = 160          # the phase line shows the start of an error; the log has all of it
 GUIDE_URL = "https://github.com/W0lfn3r/klayout-alda-placer/blob/v%s/docs/guide/%s"
-HELP = {"steps": "steps.md", "netlist": "steps.md#1-netlist", "pdk": "steps.md#2-pdk",
-        "placement": "steps.md#3-placement", "advanced": "advanced.md", "setup": "setup.md#the-engine"}
+HELP = {"steps": "steps.md", "advanced": "advanced.md", "setup": "setup.md#the-engine"}
 
 
 def guarded(method):
