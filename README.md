@@ -125,7 +125,7 @@ A sub-model is one placement problem: the top subckt, and every subckt below it 
 limit + warmup time) + ~5 s); most sub-models finish well before their limit.
 
 - **Write a GDS and open it**: on by default.
-- **Advanced…**:
+- **Advanced…**: three levels on the left. **Global** holds:
   - algorithm: ILP with warmups (default); B*-tree or sequence pair with simulated annealing;
     particle swarm; or exhaustive (all four, the best wins);
   - seed and cost weights;
@@ -134,14 +134,36 @@ limit + warmup time) + ~5 s); most sub-models finish well before their limit.
     to the filter. **×** removes an option again (the engine's default applies). Examples:
     warmup strategy and runs, ILP solver, symmetry mode, native kernels, `drop_unknown`,
     `num_blocks` (devices of the demo netlist);
-  - **Other keys (JSON)**: job keys the list does not have, applied last;
-  - **Job sent to the engine**: the whole job as **Place** sends it.
+  - **Other keys (JSON)**: job keys the list does not have, applied last.
+
+  **Runs** places the same netlist several times in one go, each run with its own values:
+  - the sweep bar: pick a key (or press Enter on one in the list), type values (`0.5, 1, 2`) or a
+    range (`0.5:0.5:2`, start:step:stop, end included), press Enter or **Add**. **All
+    combinations** gives every run so far once per value; **One at a time** adds one run per
+    value. Choose TOP or a subckt first to change only that subckt;
+  - the table: **Nominal (global)** is the run with no own values. An empty cell is inherited:
+    its tooltip shows the value and where it comes from. Type into a cell to set it; **Delete**
+    clears the selected cells, or removes the selected rows (as **Remove selected**). **Add run** adds
+    an empty run;
+  - the count of runs, and of views they open, is under the table.
+
+  **Subckts (all runs)** sets topology, optimizer and cost weights per subckt, for every run. A
+  run's own value for that subckt wins.
+
+  Under all levels: **Job sent to the engine** (the whole job as **Place** sends it),
+  **Export setup…** (saves that job as a JSON file) and **Import setup…** (loads the settings,
+  runs and subckt values of a job file; not its netlist, PDK, top or parameters).
 
 **Place** runs the job. Afterwards, above the status line: the area, the wirelength (HPWL:
 half-perimeter wirelength of all nets), the width / height ratio and the cost. Exhaustive runs
 show every run's cost; hierarchical runs show per round the best shape and the time; every ILP
 solve shows its start and final objective. The GDS opens in a new view with the layer colours of
 step 2.
+
+With several runs: the cost of each run, and one view per run named by its values (for example
+`TOP.wl=10, comp_core.ar=0.2`). Runs that end up the same are placed once; the result says so.
+More than 25 views: **Place** asks first. Exhaustive runs open the best placement;
+**Open all placed runs (N)** opens the others.
 
 Each engine call gets a folder in `~/.klayout/alda_placer/runs/`; the inputs are kept in
 `~/.klayout/alda_placer/settings.json`.
@@ -221,6 +243,7 @@ A downloaded engine is replaced on every update, so put your PDK into a local en
 | Device sizes missing or "undefined parameter" | the netlist's parameter file was not found: the log's *Parameters:* lines say where it was looked for; add it under Options → Parameter files |
 | GDS opens with default colours | no `.lyp` found for the PDK: **Layer colours…** in step 2 |
 | Run ends with "rejected by the engine (exit 2)" | a job key the engine does not know (one in **Other keys (JSON)**, or a 0.5.0 one with a newer engine): see the log line and the engine's [job contract](https://github.com/W0lfn3r/ALDA_placementOptimizer/blob/master/docs/engine_contract.md) |
+| **Place** off: "Placement → Advanced… names subckts the netlist does not have" | a run or **Subckts (all runs)** names a subckt the netlist read last does not have (marked ⚠): clear those values, or read the right netlist |
 | Updated from 0.5.0 | `~/.klayout/alda_placer/pdk/` (dictionaries and rules of 0.5.0) is no longer used and can be deleted |
 | Anything else | each engine call has a folder in `~/.klayout/alda_placer/runs/` with `job.json` and `run.jsonl` (all events); an internal error of the dialog shows its traceback in a message box |
 

@@ -186,7 +186,7 @@ class NetlistStep(pya.QGroupBox):
     def _forget(self) -> None:
         self._ctx.detected_pdk = None
         self._param_jsons, self._param_text = [], ""
-        self._ctx.subckts = []
+        self._ctx.subckts, self._ctx.read_top = [], ""
         self.devices_button.enabled = False
         self._ctx.netlist_read(None)
 
@@ -231,7 +231,7 @@ class NetlistStep(pya.QGroupBox):
         self.summary.toolTip = "Models: %s\nSubckts: %s" % (", ".join(gen.get("models", [])) or "-",
                                                              ", ".join(gen.get("subckts", [])) or "-")
         self._ctx.detected_pdk = gen.get("pdk")
-        self._ctx.subckts = gen.get("subckts", [])
+        self._ctx.subckts, self._ctx.read_top = gen.get("subckts", []), gen.get("top", "")
         self.devices_button.enabled = bool(path)
         self._ctx.netlist_read(path)
 

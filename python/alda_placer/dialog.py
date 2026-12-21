@@ -10,6 +10,7 @@ import pya
 
 from alda_placer import __version__, engine, options, placement, runner
 from alda_placer.run_panel import RunPanel, guarded, wrapping_label
+from alda_placer.runs_page import CONFIRM_VIEWS
 from alda_placer.steps import DevicesWindow, NetlistStep, PdkStep, result_of, stage_done
 
 _POLL_MS = 100
@@ -24,6 +25,7 @@ class PlacerDialog(pya.QDialog):
         self.settings = engine.load_settings()
         self.detected_pdk = None
         self.subckts = []               # of the last read netlist
+        self.read_top = ""              # its top, as the engine chose it
         self._busy = False
         self._devices_path = None
         self._options_run = None        # the engine listing its options (options.command)
@@ -34,11 +36,19 @@ class PlacerDialog(pya.QDialog):
         layout = pya.QVBoxLayout(self)
         self._netlist = NetlistStep(self, self)
         self._pdk = PdkStep(self, self)
-        self._placement = placement.PlacementStep(self.settings, self.job, self)
+        self._placement = placement.PlacementStep(self.settings, self.job, self.changed, self)
         for step in (self._netlist, self._pdk, self._placement):
             layout.addWidget(step)
         self._result = wrapping_label("", self)
         layout.addWidget(self._result)
+        self._open_all = pya.QPushButton("", self)
+        self._open_all.toolTip = "open the GDS of every placed run of the exhaustive mode, each in a new view"
+        self._open_all.visible = False
+        self._open_all.clicked += self._open_all_placed
+        layout.addWidget(self._open_all, 0, pya.Qt.AlignLeft)
+        self._placed_extra = []         # (title, gds) the button opens
+        self._gds_pdk = ""
+        self._sent_runs = 1             # runs of the last Place (the engine merges the same ones)
         layout.addStretch(1)
         self.panel = RunPanel(self)
         layout.addWidget(self.panel)
@@ -124,9 +134,12 @@ class PlacerDialog(pya.QDialog):
         ready, idle = self.engine_ready(), self.idle()
         self._netlist.refresh()
         self._pdk.refresh()
-        self._hint.text = "" if ready else "Install the engine first (Engine…)"
+        stale = self._placement.stale()
+        self._hint.text = ("Install the engine first (Engine…)" if not ready else
+                           "Placement → Advanced… names subckts the netlist does not have: %s"
+                           % ", ".join(stale) if stale else "")
         self._engine_button.enabled = idle
-        self._place.enabled = idle and ready
+        self._place.enabled = idle and ready and not stale
 
     def netlist_read(self, path) -> None:
         """A read ended: path of its JSON (devices, sizes), None if it failed or there is none."""
@@ -134,6 +147,7 @@ class PlacerDialog(pya.QDialog):
         self._pdk.reload_names()
         if path:
             self._devices.load(path)
+        self._placement.set_subckts([s for s in self.subckts if s != self.read_top] if path else None)
         self._placement.set_netlist_size(len(self.subckts) if path else 1,
                                          self._devices.table.rowCount if path else 0,
                                          bool(engine.load_status().get("native")))
@@ -236,8 +250,15 @@ class PlacerDialog(pya.QDialog):
         if not self.can_start():
             return
         job = self.job()                    # the setup window may have changed the engine
+        views = len(job.get("top_runs") or [None])
+        self._sent_runs = views
+        if "gds" in job and views > CONFIRM_VIEWS and pya.QMessageBox.question(
+                self, "ALDA Placer", "%d runs: KLayout opens %d views. Place?" % (views, views),
+                pya.QMessageBox.Yes | pya.QMessageBox.No) != pya.QMessageBox.Yes:
+            return
         self.panel.clear()
         self._result.text = ""
+        self._open_all.visible = False
         self.start(runner.EngineRun(self.engine_dir(), job), self._run_done)
 
     @guarded
@@ -245,16 +266,45 @@ class PlacerDialog(pya.QDialog):
         res = result_of(events)
         if code != 0 or not res:
             return                          # the status line says why; the log has the rest
-        text = placement.summary(events, res.get("path"))
-        lines = ["<b>Placed</b> in %.1f s" % res["elapsed_s"]] + _html_lines(text)
-        if res.get("gds"):
-            pdk = stage_done(events, "generate").get("pdk", "")
-            note = placement.open_gds(res["gds"], pdk, self._pdk.user_lyp(pdk), self.engine_dir())
-            lines.append("GDS opened in a new view: %s%s" % (_html(res["gds"]), " (%s)" % _html(note) if note else ""))
-        elif self._placement.gds.checked:
+        self._gds_pdk = stage_done(events, "generate").get("pdk", "")
+        entries = res.get("runs") or []
+        extra = [(p["run_id"], p["gds"]) for e in entries for p in e.get("placed", []) if not p["is_best"]]
+        if len(entries) > 1:
+            lines = ["<b>Placed</b> %d runs in %.1f s" % (len(entries), res["elapsed_s"])]
+            for e in entries:
+                lines.append("%s: cost %s" % (_html(e["label"]), "%.2f" % e["cost"] if e.get("cost") is not None
+                                                else "-"))
+                if e.get("gds"):
+                    self._open(e["gds"], e["label"])
+            if any(e.get("gds") for e in entries):
+                lines.append("GDS of each run opened in its own view, named by the run.")
+        else:
+            text = placement.summary(events, res.get("path"))
+            lines = ["<b>Placed</b> in %.1f s" % res["elapsed_s"]] + _html_lines(text)
+            if res.get("gds"):
+                note = self._open(res["gds"], "")
+                lines.append("GDS opened in a new view: %s%s" % (_html(res["gds"]), " (%s)" % _html(note) if note else ""))
+        if entries and self._sent_runs > len(entries):
+            gone = self._sent_runs - len(entries)
+            lines.insert(1, "%d run%s the same as another: placed once (Log… lists them)."
+                         % (gone, " was" if gone == 1 else "s were"))
+        if not res.get("gds") and self._placement.gds.checked:
             lines.append("No GDS written (Log… says why).")
+        self._placed_extra = extra
+        self._open_all.text = "Open all placed runs (%d)" % len(extra)
+        self._open_all.visible = bool(extra)
         self._result.text = "<br>".join(lines)
         self._result.toolTip = res["path"]
+
+    def _open(self, gds: str, title: str) -> str:
+        pdk = self._gds_pdk
+        return placement.open_gds(gds, pdk, self._pdk.user_lyp(pdk), self.engine_dir(), title)
+
+    @guarded
+    def _open_all_placed(self) -> None:
+        for title, gds in self._placed_extra:
+            self._open(gds, title)
+        self._open_all.visible = False
 
     @guarded
     def _on_finished(self, _result) -> None:

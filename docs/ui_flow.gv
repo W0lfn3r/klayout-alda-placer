@@ -65,12 +65,14 @@ digraph alda_placer_ui {
       st_cancel [label="Cancel\n(only while running)"];
       b_engine  [label="Engine…\n(off while running)"];
       b_log     [label="Log…"];
-      b_place   [label="Place\n(off: no engine, busy;\nempty netlist = demo run)"];
+      b_place   [label="Place\n(off: no engine, busy, runs name a\nsubckt the netlist lacks;\nempty netlist = demo run)"];
+      w_views   [label="Question box:\nmore than 25 runs → views; Place?", shape=note, fillcolor="#fffbe6"];
+      b_openall [label="Open all placed runs (N)\n(exhaustive: the other placed runs)"];
       w_warn    [label="Warning box:\nOther keys (JSON) is no JSON object\n(no run)", shape=note, fillcolor="#fffbe6"];
       w_error   [label="Warning box:\ninternal error + traceback\n(any slot that raised)", shape=note, fillcolor="#fffbe6"];
       b_close   [label="Close"];
       pl_run    [label="engine main.py\n(job of the 3 steps + option lines\n+ other keys)", shape=ellipse, fillcolor="#ffffff"];
-      pl_result [label="result above the status line:\narea, HPWL, cost; GDS opened\nin a new KLayout view with the\nlayer colours of step 2", shape=ellipse, fillcolor="#e3f5e3"];
+      pl_result [label="result above the status line:\narea, HPWL, cost; GDS opened\nin a new KLayout view with the\nlayer colours of step 2;\nseveral runs: cost per run, one view\nper run named by its label, merged runs", shape=ellipse, fillcolor="#e3f5e3"];
       cl_save   [label="save settings.json,\nkill a running process,\nclose log / devices windows\n(also on Esc / window X)", shape=ellipse, fillcolor="#ffffff"];
     }
   }
@@ -79,12 +81,16 @@ digraph alda_placer_ui {
   w_devices [label="Devices window\n(table of blocks, groups,\ndummies, dropped)", shape=note, fillcolor="#fffbe6"];
   subgraph cluster_adv {
     label="Advanced settings window (settings_window.SettingsWindow, modal)"; style="rounded"; color="#4a6fd0";
-    w_adv     [label="levels: Global\nalgorithm, seed, cost weights\n[OK]"];
+    w_adv     [label="levels: Global | Runs |\nSubckts (all runs)\nGlobal: algorithm, seed, cost weights\n[Export setup…] [Import setup…] [OK]"];
     ad_filter [label="filter (Ctrl+F)\nUp/Down pick, Enter adds,\nEsc closes the window"];
     ad_cat    [label="catalogue: the engine's options\n(no plugin keys), help of the pick\n(Enter / double-click adds)"];
     ad_line   [label="option line: name | value | ×"];
     ad_extra  [label="Other keys (JSON) ▸"];
     ad_prev   [label="Job sent to the engine\n(read-only, live)", shape=ellipse, fillcolor="#ffffff"];
+    ad_runs   [label="Runs: sweep bar (scope, key, values\nor start:step:stop, All combinations |\nOne at a time, Add / Enter); table:\nOn | Run | one column per value;\nempty = inherited (tooltip), Delete\nclears cells / removes rows; Add run"];
+    ad_sub    [label="Subckts (all runs): row per subckt\nbelow the top, column per key\n(placer_map); empty = inherited"];
+    ad_gone   [label="a subckt the netlist lacks:\nmarked ⚠, Place off, hint names it", shape=ellipse, fillcolor="#ffffff"];
+    ad_import [label="Import: placement keys, option lines,\ntop_runs, placer_map; not netlist / PDK /\ntop / parameters (box lists what was left)", shape=note, fillcolor="#fffbe6"];
     ad_list   [label="option list: options.json cache\n(main.py path + mtime), else\nmain.py --describe-options in the\nbackground at opening / after Engine…;\nfails: filter off, reason as tooltip", shape=ellipse, fillcolor="#ffffff"];
   }
   w_file    [label="system file dialog", shape=note, fillcolor="#fffbe6"];
@@ -172,6 +178,17 @@ digraph alda_placer_ui {
   ad_line    -> ad_prev    [style=dashed];
   ad_extra   -> ad_prev    [style=dashed];
   pl_adv     -> w_adv      [style=dotted];
+  ad_cat     -> ad_runs    [label="Runs: Enter picks the key,\ncursor in the values"];
+  ad_cat     -> ad_sub     [label="Subckts: Enter edits\nthat column"];
+  ad_runs    -> ad_prev    [label="top_runs", style=dashed];
+  ad_sub     -> ad_prev    [label="placer_map", style=dashed];
+  ad_runs    -> ad_gone    [style=dashed];
+  ad_sub     -> ad_gone    [style=dashed];
+  ad_gone    -> b_place    [label="off", style=dashed];
+  w_adv      -> w_file     [label="Export / Import setup…", style=dotted];
+  w_file     -> ad_import  [label="Import", style=dotted];
+  b_place    -> w_views    [label="> 25 views", style=dotted];
+  pl_result  -> b_openall  [label="exhaustive with GDS", style=dashed];
   w_adv      -> pl_est     [label="OK", style=dashed];
 
   b_place    -> pl_run     [label="other keys ok,\nengine ready"];

@@ -13,6 +13,7 @@ from typing import Optional, Tuple
 
 import pya
 
+from alda_placer import runs
 from alda_placer.run_panel import duration, guarded, wrapping_label
 from alda_placer.settings_window import ALGORITHMS, WEIGHTS, SettingsWindow
 
@@ -47,8 +48,9 @@ class PlacementStep(pya.QGroupBox):
     """Step 3 of the placer window: quality, GDS and the expected run time. Algorithm, seed,
     weights and the engine's options live in the Advanced… window (settings_window)."""
 
-    def __init__(self, settings: dict, job_fn, parent=None):
-        """job_fn(): the whole job as Place sends it (the window's preview)."""
+    def __init__(self, settings: dict, job_fn, on_close, parent=None):
+        """job_fn(): the whole job as Place sends it (the window's preview); on_close(): after
+        Advanced… closed (runs may name subckts the netlist lacks: Place off)."""
         super().__init__("3   Placement", parent)
         s = dict(settings.get("placement", {}))
         s["options"] = _saved_options(s)
@@ -80,7 +82,10 @@ class PlacementStep(pya.QGroupBox):
         layout.addWidget(self.estimate)
 
         self._rounds, self._blocks, self._native = 1, 0, False
-        self._dialog = SettingsWindow(s, settings.get("extra_job"), job_fn, self.update_estimate, self)
+        self._below_top: Optional[list] = None          # subckts below the top; None: not read
+        self._on_close = on_close
+        self._dialog = SettingsWindow(s, settings.get("extra_job"), job_fn, self.update_estimate,
+                                      self._set_main, self)
         self.algorithm, self.seed, self.weights = self._dialog.algorithm, self._dialog.seed, self._dialog.weights
         self.extra, self.ok_button = self._dialog.extra, self._dialog.ok_button
         self.update_estimate()
@@ -89,6 +94,7 @@ class PlacementStep(pya.QGroupBox):
     def _open_advanced(self) -> None:
         self._dialog.run()
         self.update_estimate()
+        self._on_close()
 
     def set_options(self, data: Optional[dict], error: Optional[str]) -> None:
         """The engine's option list (options.parse) arrived, or error says why there is none."""
@@ -105,10 +111,12 @@ class PlacementStep(pya.QGroupBox):
         """What settings.json keeps."""
         return {"algorithm": self.algorithm.currentIndex, "preset": self._preset(), "seed": self.seed.value,
                 "weights": {k: round(w.value, 4) for k, w in self.weights.items()},
-                "options": self._dialog.option_values(), "gds": self.gds.checked}
+                "options": self._dialog.option_values(), "gds": self.gds.checked,
+                "runs": self._dialog.runs.values(), "subckt_values": self._dialog.subckts.values()}
 
     def job(self) -> dict:
-        """The placer keys of the job: preset, algorithm, seed, changed weights, the option lines."""
+        """The placer keys of the job: preset, algorithm, seed, changed weights, the option lines,
+        the Subckts level's placer_map, the Runs level's top_runs."""
         v = self.values()
         _, run_mode, topology, optimizer = ALGORITHMS[v["algorithm"]]
         job = {"run_mode": run_mode, "seed": v["seed"], "solver_preset": v["preset"]}
@@ -118,15 +126,35 @@ class PlacementStep(pya.QGroupBox):
         if weights:
             job["weights"] = weights
         job.update(v["options"])
+        if runs.placer_map(v["subckt_values"]):
+            job["placer_map"] = runs.placer_map(v["subckt_values"])
+        top_runs = self._dialog.runs.job_runs()
+        if top_runs:
+            job["top_runs"] = top_runs
         if v["gds"]:
             job["gds"] = ""
         return job
+
+    def set_subckts(self, below_top: Optional[list]) -> None:
+        """The subckts below the top of the last read netlist; None when none was read."""
+        self._below_top = below_top
+        self._dialog.set_subckts(below_top)
+
+    def stale(self) -> list:
+        """Subckts the runs or the Subckts level name that the read netlist does not have."""
+        return runs.stale([r["run"] for r in self._dialog.runs.rows], self._dialog.subckts.values(),
+                          self._below_top)
 
     def set_netlist_size(self, subckts: int, blocks: int, native: bool) -> None:
         """From the last Read netlist: its subckts (each one below the top is a hierarchy round,
         placed once per shape), blocks; native kernels."""
         self._rounds, self._blocks, self._native = max(1, subckts), blocks, native
         self.update_estimate()
+
+    def _set_main(self, preset: str, gds: bool) -> None:
+        for (key, _), radio in zip(_PRESETS, self._quality):
+            radio.checked = key == preset
+        self.gds.checked = gds
 
     def _preset(self) -> str:
         return next((key for (key, _), r in zip(_PRESETS, self._quality) if r.checked), "balanced")
@@ -146,8 +174,11 @@ class PlacementStep(pya.QGroupBox):
         warm = (spsa_native if self._native else spsa) if runs else 0.0     # runs go in parallel
         per_round = (limit + warm if ilp else 0.0) + (_SA_ESTIMATE_S if not ilp or run_mode == "exhaustive" else 0.0)
         models = 1 + _SHAPES * (self._rounds - 1)       # sub-models: the top once, the rest per shape
-        total = _OVERHEAD_S + per_round * models
+        n_runs = self._dialog.runs.count()
+        total = _OVERHEAD_S + per_round * models * n_runs
         what = "%d sub-model%s" % (models, "" if models == 1 else "s")
+        if n_runs > 1:
+            what = "%d runs × %s" % (n_runs, what)
         if self._rounds > 1:
             what += " (%d subckts, %d shapes each below the top)" % (self._rounds, _SHAPES)
         if self._blocks:
@@ -211,13 +242,15 @@ def summary(events: list, result_path: Optional[str]) -> str:
     return "\n".join(lines)
 
 
-def open_gds(path: str, pdk: str, user_lyp: str, engine_dir: str) -> str:
-    """Load the GDS into a new view with the PDK's layer colours (layer_file); returns a note
-    for the log: which colours it got."""
+def open_gds(path: str, pdk: str, user_lyp: str, engine_dir: str, title: str = "") -> str:
+    """Load the GDS into a new view (named title, if given) with the PDK's layer colours
+    (layer_file); returns a note for the log: which colours it got."""
     mw = pya.MainWindow.instance()
     if mw is None:
         return "no KLayout main window: GDS not opened"
     mw.load_layout(path, 1)                   # 1 = new view
+    if title:
+        mw.current_view().title = title
     lyp, source = layer_file(pdk, user_lyp, engine_dir)
     if not lyp:
         return "no .lyp found for %s: default layer colours" % pdk

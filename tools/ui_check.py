@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "python"))
 
 from alda_placer import engine, engine_setup, options, runner  # noqa: E402
 from alda_placer import dialog as dialog_mod  # noqa: E402
-from alda_placer import setup_dialog  # noqa: E402
+from alda_placer import runs, runs_page, setup_dialog  # noqa: E402
 
 TMP = tempfile.mkdtemp(prefix="alda_ui_")
 RESULTS = []
@@ -112,6 +112,7 @@ class Script:
         self.calls = []                 # ("engine", job)
         self.read = "ok"                # ok | missing | nopdk | error
         self.place = "ok"               # ok | hang
+        self.subckts = ["ota"]          # what a read finds; the last one is the top
 
     def engine(self, engine_dir, job):
         self.calls.append(("engine", job))
@@ -132,7 +133,8 @@ class Script:
                     {"block_id": 1, "inst": "M2", "device_type": "pfet", "device_class": "pmos",
                      "parameters": {"width": 2.0, "length": 0.15, "multiplier": 1}}]}, f)
             return FakeRun([_ev(event="stage", name="generate", status="done", elapsed_s=0.1, pdk=pdk,
-                                top="ota", subckts=["ota"], blocks=2, models=["nfet", "pfet"]),
+                                top=self.subckts[-1], subckts=list(self.subckts), blocks=2,
+                                models=["nfet", "pfet"]),
                             _ev(event="result", path=path, elapsed_s=0.2)])
         if self.place == "hang":
             return FakeRun([_ev(event="stage", name="place", status="start")], hang=True)
@@ -143,6 +145,21 @@ class Script:
         result = _ev(event="result", path=path, elapsed_s=1.5)
         if "gds" in job:                # "" = next to the result
             result["gds"] = _write_gds(os.path.join(TMP, "s42_py101.gds"))
+        if job.get("top_runs"):         # one entry per run; the same run twice is placed once
+            entries, seen = [], set()
+            for i, run in enumerate(job["top_runs"], 1):
+                if json.dumps(run, sort_keys=True) in seen:
+                    continue
+                seen.add(json.dumps(run, sort_keys=True))
+                label = runs_page.runs_label(runs.from_job(run)[0])
+                gds = _write_gds(os.path.join(TMP, "s42_py101_r%02d.gds" % i)) if "gds" in job else None
+                entries.append({"label": label, "setup": run, "path": path, "gds": gds, "cost": float(i)})
+            result.update(runs=entries, gds=entries[0]["gds"])
+        elif job.get("run_mode") == "exhaustive" and "gds" in job:
+            extra = _write_gds(os.path.join(TMP, "s42_py101_BStar-SA.gds"))
+            result["runs"] = [{"label": "nominal", "setup": {}, "path": path, "gds": result["gds"], "cost": 3.0,
+                               "placed": [{"run_id": "ILP", "gds": result["gds"], "cost": 3.0, "is_best": True},
+                                          {"run_id": "BStar-SA", "gds": extra, "cost": 4.0, "is_best": False}]}]
         return FakeRun([_ev(event="stage", name="generate", status="done", elapsed_s=0.1, pdk=pdk, top="ota"),
                         _ev(event="stage", name="place", status="start"),
                         _ev(event="progress", phase="ilp", done=1, total=2, elapsed_s=0.1),
@@ -224,7 +241,18 @@ OPTION_LIST = {"schema": 1, "program": "main.py", "engine_version": "unknown", "
                            _opt("warmup_n_runs", "int", -1, "Number of parallel warmup runs"),
                            _opt("placer_map", "path", "", "JSON file per subckt"),
                            _opt("solver", "choice", "auto", "ILP solver", choices=["auto", "highs", "gurobi"]),
-                           _opt("native", "choice", "auto", "Native kernels", choices=["auto", "off"])]}
+                           _opt("native", "choice", "auto", "Native kernels", choices=["auto", "off"])],
+               "run_options": [
+                   dict(key="topology", kind="choice", default=None, label="Topology", unit="", help="placer topology",
+                        choices=["BStarTopology", "SequencePairTopology", "ILPTopology", "PSOTopology"]),
+                   dict(key="seed", kind="int", default=None, low=0, low_open=False, label="Seed", unit="",
+                        help="random seed of the run"),
+                   dict(key="wl", kind="float", default=1, low=0, low_open=False, label="Wire length weight",
+                        unit="", help="weight of the wire length"),
+                   dict(key="ar", kind="float", default=1, low=0, low_open=False, label="Aspect ratio weight",
+                        unit="", help="weight of the aspect ratio"),
+                   dict(key="target_ar", kind="float", default=1, low=0, low_open=True, label="Target W / H",
+                        unit="", help="wanted width / height")]}
 
 
 class FakeDescribe(FakeProcess):
@@ -583,6 +611,189 @@ def test_advanced_window():
     d.reject()
 
 
+def views():
+    mw = pya.Application.instance().main_window()
+    return [mw.view(i).title for i in range(mw.views())]
+
+
+def cell(table, row, col):
+    item = table.item(row, col)
+    return (item.text, item.toolTip) if item else ("", "")
+
+
+def test_runs_window():
+    SCRIPT.subckts = ["comp_core", "ota"]
+    d = new_dialog(CURRENT, {"netlist": NETLIST, "pdk": "", "placement": {"preset": "balanced", "gds": True}})
+    pump(lambda: d._placement._dialog._list is not None, 2)
+    d._netlist.read()
+    wait_idle(d)
+    pl, w = d._placement, d._placement._dialog
+    seen = {}
+
+    def inside(win):
+        win.levels.currentRow = 1
+        seen["catalogue"] = visible_options(win)
+        win.filter.text = "wl"
+        key(win.filter, pya.Qt.Key_Return)
+        seen["picked"] = win.runs.param.itemData(win.runs.param.currentIndex) == "wl" and win.runs.sweep.hasFocus()
+        win.runs.sweep.text = "1, 10"
+        key(win.runs.sweep, pya.Qt.Key_Return)
+        seen["two"] = (len(win.runs.rows), win.runs.footer.text)
+        win.runs.scope.currentIndex = win.runs.scope.findText("comp_core")
+        win.runs.param.currentIndex = win.runs.param.findData("ar")
+        win.runs.sweep.text = "0.2:0.3:0.5"
+        win.runs.add_button.click()
+        seen["product"] = [r["run"] for r in win.runs.rows]
+        win.runs.sweep.text = "-1"
+        win.runs.add_button.click()
+        seen["bad"] = win.runs.message.text
+        win.runs.new_button.click()
+        t = win.runs.table
+        seen["inherited"] = cell(t, 5, 2)                   # the new run's TOP.wl
+        t.item(5, 2).text = "5"
+        seen["edited"] = json.loads(json.dumps(win.runs.rows[4]["run"]))
+        t.item(5, 2).text = "x"
+        seen["bad_cell"] = win.runs.message.text
+        t.setCurrentCell(5, 2)
+        key(t, pya.Qt.Key_Delete)
+        seen["cleared"] = win.runs.rows[4]["run"]
+        t.selectRow(5)
+        key(t, pya.Qt.Key_Delete)
+        seen["removed"] = len(win.runs.rows)
+        seen["preview"] = json.loads(win.preview.toPlainText())
+        win.levels.currentRow = 2
+        seen["sub_catalogue"] = visible_options(win)
+        st = win.subckts.table
+        seen["sub_rows"] = [st.verticalHeaderItem(i).text for i in range(st.rowCount)]
+        st.item(0, 0).text = "BStarTopology"
+        st.item(0, 1).text = "2"                            # wl
+        seen["sub_preview"] = json.loads(win.preview.toPlainText()).get("placer_map")
+        win.close()
+
+    answer = ModalAnswer(inside)
+    pl.advanced_button.click()
+    answer.stop()
+    check("Runs level: the catalogue lists the engine's run keys",
+          seen.get("catalogue") == ["topology", "seed", "wl", "ar", "target_ar"], seen.get("catalogue"))
+    check("Runs: Enter in the catalogue picks the key, the cursor in Values", seen.get("picked"), seen)
+    check("Runs: Enter in Values adds a run per value; footer counts Nominal too",
+          seen.get("two") == (2, "3 runs → 3 views"), seen.get("two"))
+    check("Runs: All combinations with a range (start:step:stop, end included)", seen.get("product") == [
+        {"TOP": {"wl": 1.0}, "comp_core": {"ar": 0.2}}, {"TOP": {"wl": 1.0}, "comp_core": {"ar": 0.5}},
+        {"TOP": {"wl": 10.0}, "comp_core": {"ar": 0.2}}, {"TOP": {"wl": 10.0}, "comp_core": {"ar": 0.5}}],
+        seen.get("product"))
+    check("Runs: a value out of range says why, adds nothing", "⚠ ar" in seen.get("bad", ""), seen.get("bad"))
+    check("Runs: an empty cell shows the inherited value and where from",
+          seen.get("inherited", ("x",))[0] == "" and "1 (engine default)" in seen.get("inherited", ("", ""))[1],
+          seen.get("inherited"))
+    check("Runs: a typed cell sets the run's value; a bad one says why",
+          seen.get("edited") == {"TOP": {"wl": 5.0}} and "⚠ wl" in seen.get("bad_cell", ""), seen)
+    check("Runs: Delete in a cell clears it, on a whole row removes the run",
+          seen.get("cleared") == {} and seen.get("removed") == 4, (seen.get("cleared"), seen.get("removed")))
+    job = seen.get("preview", {})
+    check("preview: top_runs, Nominal first as {}", job.get("top_runs", [None])[0] == {}
+          and job["top_runs"][1] == {"wl": 1.0, "comp_core": {"ar": 0.2}}, job.get("top_runs"))
+    check("Subckts level: the subckts below the top, the keys placer_map takes",
+          seen.get("sub_rows") == ["comp_core"] and seen.get("sub_catalogue") == ["topology", "wl", "ar", "target_ar"],
+          (seen.get("sub_rows"), seen.get("sub_catalogue")))
+    check("Subckts: values go into the job as an inline placer_map", seen.get("sub_preview") == {
+        "comp_core": {"topology": "BStarTopology", "weights": {"wl": 2.0}}}, seen.get("sub_preview"))
+    check("estimate: times the runs", pl.estimate.toolTip.startswith("5 runs ×"), pl.estimate.toolTip)
+
+    before = len(views())
+    SCRIPT.calls.clear()
+    d._place.click()
+    wait_idle(d)
+    job = SCRIPT.calls[-1][1] if SCRIPT.calls else {}
+    check("Place: top_runs and placer_map reach the job", len(job.get("top_runs", [])) == 5
+          and "comp_core" in job.get("placer_map", {}), job)
+    new = views()[before:]
+    check("results: one view per run, named by the run", new[:2] == ["nominal", "TOP.wl=1, comp_core.ar=0.2"]
+          and len(new) == 5, new)
+    check("results: a cost per run", "TOP.wl=10, comp_core.ar=0.5: cost 5.00" in text(d._result), text(d._result))
+    saved = (STATE["saved_settings"] or {}).get("placement", {})
+    check("settings keep the runs and the subckt values", len(saved.get("runs", {}).get("list", [])) == 4
+          and saved.get("subckt_values", {}).get("comp_core", {}).get("topology") == "BStarTopology", saved)
+
+    w.runs.set_runs([{"TOP": {"wl": 2.0}}, {"TOP": {"wl": 2.0}}], True)
+    d._place.click()
+    wait_idle(d)
+    check("results: runs that are the same are placed once, the result says so",
+          "1 run was the same as another" in text(d._result), text(d._result))
+    w.runs.set_runs([{"TOP": {"wl": 2.0}}, {"TOP": {"wl": 2.0}}], False)
+    d._place.click()
+    wait_idle(d)
+    check("results: all runs the same, placed once: the result still says so",
+          "1 run was the same as another" in text(d._result), text(d._result))
+
+    w.runs.set_runs([{"TOP": {"seed": i}} for i in range(runs_page.CONFIRM_VIEWS + 1)], False)
+    SCRIPT.calls.clear()
+    answer = ModalAnswer(lambda box: box.reject())
+    d._place.click()
+    answer.stop()
+    check("Place with more than %d views asks first; No = no run" % runs_page.CONFIRM_VIEWS,
+          answer.seen and not SCRIPT.calls, answer.texts)
+
+    SCRIPT.subckts = ["ota"]
+    d._netlist.read()
+    wait_idle(d)
+    w.runs.set_runs([{"comp_core": {"ar": 0.2}}], True)
+    d.changed()
+    check("a subckt gone after a new read: Place off, the hint names it",
+          not d._place.enabled and "comp_core" in d._hint.text, (d._place.enabled, d._hint.text))
+    w.runs.refresh()
+    marked = w.runs.message.text
+    w.runs.set_runs([], True)
+    w.subckts.set_values({})
+    d.changed()
+    check("the gone subckt's values removed: the warning goes, Place on again",
+          "comp_core" in marked and w.runs.message.text == "" and d._place.enabled, (marked, w.runs.message.text))
+
+    notes = w.import_job({"netlist": "x.spice", "run_mode": "user", "topology": "BStarTopology",
+                          "optimizer": "SimulatedAnnealingOptimizer", "seed": 7, "solver_preset": "fast",
+                          "weights": {"wl": 3}, "solver": "highs", "foo": 1, "gds": "",
+                          "top_runs": [{}, {"wl": [1, 2]}],
+                          "placer_map": {"ota_x": {"optimizer": "PSOOptimizer", "params": {"X": 1}}}})
+    job = d.job()
+    check("Import: placement keys, option lines, runs, placer_map; the rest in Other keys", (
+        w.algorithm.currentIndex, w.seed.value, job.get("solver_preset"), job.get("weights"), job.get("solver"),
+        job.get("foo"), job.get("top_runs"), job.get("placer_map")) == (
+        1, 7, "fast", {"wl": 3.0}, "highs", 1, [{}, {"wl": 1}, {"wl": 2}], {"ota_x": {"optimizer": "PSOOptimizer"}}),
+        job)
+    check("Import: the netlist and placer_map params are left out, with a note",
+          any("netlist" in n for n in notes) and any("params" in n for n in notes), notes)
+    try:
+        w.import_job({"top_runs": "{wl=[1,2]}"})
+        refused = False
+    except ValueError:
+        refused = True
+    check("Import: top_runs as text is refused", refused)
+    before = (w.seed.value, len(w.runs.rows))
+    try:
+        w.import_job({"seed": None, "top_runs": [{"wl": 9}]})
+        refused = False
+    except ValueError:
+        refused = True
+    check("Import: a value of the wrong type is refused before anything changes",
+          refused and (w.seed.value, len(w.runs.rows)) == before, (w.seed.value, len(w.runs.rows)))
+
+    w.import_job({"run_mode": "exhaustive", "gds": ""})
+    check("Import of a job without runs or placer_map clears both",
+          w.runs.rows == [] and w.runs.nominal and w.subckts.values() == {}, (w.runs.rows, w.subckts.values()))
+    d.changed()                         # as when the window closes
+    before = len(views())
+    d._place.click()
+    wait_idle(d)
+    check("exhaustive: the best opens, a button offers the other placed runs",
+          len(views()) == before + 1 and d._open_all.visible and d._open_all.text == "Open all placed runs (1)",
+          (len(views()) - before, d._open_all.text))
+    d._open_all.click()
+    check("Open all placed runs: each in a new view, named by its run", views()[-1] == "BStar-SA"
+          and not d._open_all.visible, views()[-2:])
+    SCRIPT.subckts = ["ota"]
+    d.reject()
+
+
 def test_setup():
     STATE["saved_status"].clear()
     FakeProcess.started, FakeProcess.fail_on = [], None
@@ -689,7 +900,7 @@ def test_pdk_list():
 
 def main():
     for test in (test_startup, test_netlist_and_pdk, test_pdk_list, test_place_log_cancel_close,
-                 test_advanced_window, test_setup):
+                 test_advanced_window, test_runs_window, test_setup):
         print("== %s" % test.__name__, flush=True)
         try:
             test()
