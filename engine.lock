@@ -1,7 +1,7 @@
 {
  "repo": "WolfN3r/ALDA_placementOptimizer",
- "tag": "v2.3.0",
- "sha256": "bd8d44ea1594fd34c13c1e3c99e047cc62239526b547042f561b8fd799849857",
+ "tag": "v2.4.0",
+ "sha256": "a80191c589492bf36b29aec2fc1f5ba5a70fbc5bcdc25c7e0e5ab14b46214a3e",
  "include": [
   "WorkDir/scripts/",
   "WorkDir/pdk/",
@@ -16,9 +16,9 @@
   "WorkDir/pdk/make_devices_json.py"
  ],
  "native": {
-  "alda_native-0.1.0-cp310-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl": "fbd6a7c0b911913eded48fe8a54a4f3de00105a6b54d9086974801290674333d",
-  "alda_native-0.1.0-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl": "bc1ae210ba782313af65253fc000d81af7ebf7357a7cc608d148d9db06231fcf",
-  "alda_native-0.1.0-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl": "3094b67f6f7ea271ef0997e1038a84e91b13f8c26865604c3c2f0a5ea949654f",
-  "alda_native-0.1.0-cp310-abi3-win_amd64.whl": "fdabbb7104d2fcdf08862c0eba08710f509ac5c86ab9d8e5ccdd258b77063962"
+  "alda_native-0.1.0-cp310-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl": "b76860ae8c67a7447fef0c91297e825aa05edb2d22178554b4bf035b3a7f8b78",
+  "alda_native-0.1.0-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl": "d175b283b2fbc320363a40b73e5521617a8179483eb4d4085de92a5e63182926",
+  "alda_native-0.1.0-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl": "a6e55aa1aecdabf68361b285595f8189b4169d2145a2b6e410a1ab6274fbdb7f",
+  "alda_native-0.1.0-cp310-abi3-win_amd64.whl": "0909db0e73700632e4a676a63ed041cea83fa897ce3d4c3b9a5e9bbca22e8c5e"
  }
 }
