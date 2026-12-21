@@ -627,6 +627,12 @@ def test_runs_window():
     seen = {}
 
     def inside(win):
+        # Switch scope tree to TOP and comp_core so both non-global render paths are exercised
+        top_item = win.tree.topLevelItem(1)
+        win.tree.setCurrentItem(top_item)
+        win.tree.setCurrentItem(top_item.child(0))
+        win.tree.setCurrentItem(top_item)
+
         win._open_sweep_editor("TOP", "area")
         win._sw_list_edit.text = "2, 4, 8"
         win._sw_apply.click()

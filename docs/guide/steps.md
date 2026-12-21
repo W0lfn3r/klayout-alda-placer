@@ -1,25 +1,28 @@
-# The three steps
+# The placer window
 
-Tools → ALDA Placer… (or the toolbar button) opens one window: three numbered steps, a status line
-at the bottom, and **Place**.
+Tools → ALDA Placer… (or the toolbar button) opens one modeless window: two numbered steps
+(**1 Netlist & PDK** and **2 Placement**), an inline warning banner when the engine is missing or
+subcircuits are stale, a status area, and **Place**. You can pan and zoom the placed layout in
+KLayout without closing the placer window.
 
-- **Cancel** appears in the status line while something runs.
-- When **Place** is disabled, the hint next to it says what is missing.
-- **Log…** opens the log of the last run. Its **Open log file**, **Open folder** and **Copy path**
-  buttons lead to the run's folder.
+- **Cancel** appears in the status area while something runs.
+- **Log…** opens the log of the last run (monospace). Its **Open log file**, **Open folder** and
+  **Copy path** buttons lead to the run's folder.
 - **Engine…** opens the engine window ([Setup](setup.md#the-engine)).
+- **Help** opens this guide page in the browser.
 
 ## 1 Netlist
 
-The SPICE netlist; empty = a random sky130A demo netlist.
+The SPICE netlist; when empty, a **Try demo netlist →** link offers a one-click random sky130A demo.
 
 - Choosing a file reads it at once (the engine runs up to device generation). The summary line
-  shows the PDK, devices → blocks, the top subckt, dropped devices and netlist dummies; its tooltip
-  lists the models and subckts.
-- **Devices…** lists the blocks (sortable), their groups, the netlist dummies and dropped devices.
-- **Options**: the top subckt (empty = the last `.subckt`; the list fills after a read) and more
-  parameter files.
-- **Read again** after editing the file.
+  shows devices → blocks, the top subckt, dropped devices and netlist dummies; its tooltip lists
+  the PDK, models and subckts.
+- **N devices ▸** opens the filterable Devices table (sorted ascending by Block), with groups,
+  netlist dummies and dropped devices below.
+- **Options ▸**: the top subckt (empty = the last `.subckt`; the list fills after a read), extra
+  parameter files, and **Layer colours…**.
+- Click the reload icon next to **Browse…** after editing the file.
 
 **Parameter files are found by themselves.** Device sizes written as parameters (`W={pw}`) need
 their values:

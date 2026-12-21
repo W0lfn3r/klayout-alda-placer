@@ -527,7 +527,7 @@ class SettingsWindow(pya.QDialog):
             self._scope_stack.currentIndex = 0
             return
         self._scope_stack.currentIndex = 1
-        while self._block_layout.count > 0:
+        while self._block_layout.count() > 0:
             item = self._block_layout.takeAt(0)
             w = item.widget() if callable(item.widget) else item.widget
             if w is not None:
@@ -681,7 +681,7 @@ class SettingsWindow(pya.QDialog):
         if is_choice:
             self._sw_list_edit.visible = False
             self._sw_range_widget.visible = False
-            while self._sw_choices_lay.count > 0:
+            while self._sw_choices_lay.count() > 0:
                 item = self._sw_choices_lay.takeAt(0)
                 w = item.widget() if callable(item.widget) else item.widget
                 if w is not None:

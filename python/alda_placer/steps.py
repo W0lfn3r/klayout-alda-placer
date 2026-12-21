@@ -40,7 +40,7 @@ class NetlistStep(pya.QGroupBox):
     folded away under Options."""
 
     def __init__(self, ctx, parent=None):
-        super().__init__("1   Netlist & PDK", parent)
+        super().__init__("1   Netlist && PDK", parent)
         self._ctx = ctx
         self._last = None               # values() of the last read
         self._param_jsons = []          # the engine's JSON of every parameter file (found + chosen)
@@ -202,12 +202,9 @@ class NetlistStep(pya.QGroupBox):
 
     def _idle_text(self) -> None:
         if not self.values()["netlist"]:
-            self.summary.text = "Empty netlist places a random demo on sky130A."
-            self.summary.visible = False
-        else:
-            self.summary.visible = True
-            if self._last != self.values():
-                self.summary.text = "Not read yet."
+            self.summary.text = ""
+        elif self._last != self.values():
+            self.summary.text = "Not read yet."
 
     @guarded
     def _options_toggled(self, _on) -> None:

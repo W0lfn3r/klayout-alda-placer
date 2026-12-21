@@ -178,7 +178,10 @@ class SetupDialog(pya.QDialog):
 
     @guarded
     def _fold_options(self, _on) -> None:
+        w = self.width
         self.adjustSize()
+        if self.width < w:
+            self.resize(w, self.height)
 
     @guarded
     def _show_log(self) -> None:

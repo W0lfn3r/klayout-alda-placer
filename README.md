@@ -29,9 +29,10 @@ On Windows the folder is `%USERPROFILE%\KLayout\salt\alda_placer`.
 
 1. **Tools → ALDA Placer…**. The first time, the engine window opens by itself: **Install** (a few
    minutes). It opens again only when a plugin update needs a newer engine.
-2. **1 Netlist**: choose the SPICE file. It is read at once and summarised in one line.
-3. **2 PDK**: keep *(detect from the netlist)*. The status line names the PDK found.
-4. **3 Placement**: keep *Balanced* → **Place**. The placed layout opens in a new view.
+2. **1 Netlist & PDK**: choose the SPICE file (or click **Try demo netlist →** when empty). The
+   netlist is read at once and its PDK is detected automatically.
+3. **2 Placement**: keep *Balanced* → **Place**. The placed layout opens in a new view; the placer
+   window stays open (modeless) so you can inspect the layout without closing it.
 
 ## User guide
 

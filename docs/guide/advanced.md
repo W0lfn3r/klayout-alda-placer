@@ -1,53 +1,46 @@
 # Advanced…
 
-**3 Placement → Advanced…** opens one window with three levels on the left: **Global**, **Runs**
-and **Subckts (all runs)**. In the middle, the engine's options of the level, listed by the engine
-itself with their help. On the right, what the level sets. **OK** keeps the changes.
+**2 Placement → Advanced…** opens the advanced settings window with two tabs: **Setup & Hierarchy**
+and **Runs (N)**, plus a toggleable **Job JSON ▸** side drawer on the right. **Apply** commits
+changes; **Cancel** (or closing the window) restores the previous settings.
 
-A value set in more places: a run's own value wins over **Subckts (all runs)**, which wins over
-**Global**, which wins over the engine's default.
+A value set in multiple places follows this precedence: a run's own value beats the subcircuit's
+fixed override (`placer_map`), which beats **Global**, which beats the engine's default.
 
-## Global
+## Setup & Hierarchy
 
-The options of the whole job:
+The left tree lists **Global**, **TOP**, and every subcircuit below the top of the read netlist:
 
-- algorithm: ILP with warmups (default); B*-tree or sequence pair with simulated annealing;
-  particle swarm; or exhaustive (all four, the best wins);
-- seed and cost weights;
-- the engine's options: type in the filter (Ctrl+F), pick one with Up/Down, Enter adds it at its
-  default; set the value, Esc goes back to the filter. **×** removes an option again (the engine's
-  default applies). Examples: warmup strategy and runs, ILP solver, symmetry mode, native
-  kernels, `drop_unknown`, `num_blocks` (devices of the demo netlist);
-- **Other keys (JSON)**: job keys the list does not have, applied last.
+- **Global**: algorithm (pairs topology and optimizer safely), seed, cost weights, searchable
+  in-place **Engine options** (with a **↺** reset button on any modified option), and **Other keys
+  (JSON)** folded at the bottom.
+- **TOP**: click the sweep icon on any parameter to vary it across multiple runs. The inline sweep
+  editor supports **List (raw values)** (e.g. `2, 4, 8`), **Range (Start / Step / Stop)** with live
+  value preview, or checkboxes for choice parameters.
+- **Subcircuits** (e.g. `comp_core`): shows only the parameters valid for subcircuits. Entering a
+  single value sets a fixed override (`placer_map`, applied to every run); clicking the sweep icon
+  varies that subcircuit across runs (`top_runs`).
 
 ## Runs
 
-Places the same netlist several times in one go, each run with its own values.
+Displays the expanded run matrix from your Setup sweeps plus any hand-picked custom runs:
 
-- **The sweep bar**: pick a key (or press Enter on one in the list), type values (`0.5, 1, 2`) or a
-  range (`0.5:0.5:2`, start:step:stop, end included), press Enter or **Add**. **All
-  combinations** gives every run so far once per value; **One at a time** adds one run per
-  value. Choose TOP or a subckt first to change only that subckt.
-- **The table**: **Nominal (global)** is the run with no own values. An empty cell is inherited:
-  its tooltip shows the value and where it comes from. Type into a cell to set it; **Delete**
-  clears the selected cells, or removes the selected rows (as **Remove selected**). **Add run**
-  adds an empty run. The checkbox in the first column turns a run off without deleting it.
-- The count of runs, and of views they open, is under the table.
+- **Combine sweeps**:
+  - **All combinations**: Cartesian product across all swept parameters.
+  - **Paired (1-to-1)**: zips sweeps by index (e.g. `area = 2, 4, 8` paired with `wl = 4, 2, 1`
+    produces 3 runs: `(2,4)`, `(4,2)`, `(8,1)`).
+  - **One at a time**: varies one swept parameter per run.
+- **Include Nominal**: toggles the baseline global run.
+- **+ Add run** and **+ Add column**: build custom hand-picked runs directly in the table. Empty
+  cells show their inherited value in muted italics (hover for source). Uncheck **On** to skip a
+  run without deleting it; **Delete** clears cells or removes selected rows.
 
-A subckt the netlist read last does not have is marked ⚠; **Place** stays off until its values
-are cleared or the right netlist is read.
+A subcircuit missing from the last read netlist is marked ⚠; **Place** stays disabled with an
+inline banner until cleared or the matching netlist is read.
 
-## Subckts (all runs)
+## Job JSON, Import, Export
 
-Sets topology, optimizer, area, wirelength and aspect-ratio values per subckt, for every run. A
-run's own value for that subckt wins. A `placer_map` key in **Other keys (JSON)** replaces these
-values; the page says so.
-
-## Job, Export, Import
-
-Under all levels:
-
-- **Job sent to the engine**: the whole job as **Place** sends it.
-- **Export setup…** saves that job as a JSON file.
-- **Import setup…** loads the settings, runs and subckt values of a job file; not its netlist,
-  PDK, top or parameters. A file with a wrong value changes nothing; keys it skips are listed.
+- **Job JSON ▸** (top right): opens the live `job.json` preview in a side splitter pane with **Copy**.
+- **Export…** saves the job as a JSON file (`main.py --job` runs it directly).
+- **Import…** loads placement settings, engine options, runs and per-subcircuit values from a job
+  file without overwriting your netlist, PDK, top subckt or parameters.
