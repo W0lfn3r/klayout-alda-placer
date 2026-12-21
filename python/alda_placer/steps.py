@@ -55,10 +55,11 @@ class NetlistStep(pya.QGroupBox):
         self.netlist.editingFinished += self._edited
         row = pya.QHBoxLayout()
         row.addWidget(path_row(self, self.netlist, self._browse), 1)
-        self.read_button = pya.QToolButton(self)
+        self.read_button = pya.QPushButton("", self)
+        self.read_button.autoDefault = False
         self.read_button.icon = icons.make("reload", self)
-        self.read_button.iconSize = pya.QSize(16, 16)
-        self.read_button.autoRaise = True
+        self.read_button.iconSize = pya.QSize(15, 15)
+        self.read_button.setFixedWidth(32)
         self.read_button.toolTip = "Read the netlist again (after editing the file or options)"
         self.read_button.clicked += self.read
         row.addWidget(self.read_button)
@@ -71,21 +72,19 @@ class NetlistStep(pya.QGroupBox):
         demo_note = pya.QLabel("No netlist selected.", self._demo_bar)
         demo_row.addWidget(demo_note)
         demo_row.addStretch(1)
-        self.demo_button = pya.QToolButton(self._demo_bar)
-        self.demo_button.text = "Try demo netlist →"
-        self.demo_button.autoRaise = True
+        self.demo_button = pya.QPushButton("Try demo netlist →", self._demo_bar)
+        self.demo_button.autoDefault = False
         self.demo_button.toolTip = "Place a random sky130A demo netlist to try ALDA Placer"
         self.demo_button.clicked += ctx.run_demo
         demo_row.addWidget(self.demo_button)
         layout.addWidget(self._demo_bar)
 
-        # Row 2b: Summary + clickable Devices link + inline PDK dropdown
+        # Row 2b: Summary + clickable Devices button + inline PDK dropdown
         status_row = pya.QHBoxLayout()
         self.summary = _label("", self)
         status_row.addWidget(self.summary, 1)
-        self.devices_button = pya.QToolButton(self)
-        self.devices_button.text = "Devices ▸"
-        self.devices_button.autoRaise = True
+        self.devices_button = pya.QPushButton("Devices ▸", self)
+        self.devices_button.autoDefault = False
         self.devices_button.toolTip = "Inspect parsed devices, groups, dummies and dropped blocks"
         self.devices_button.clicked += ctx.show_devices
         self.devices_button.visible = False
@@ -134,8 +133,7 @@ class NetlistStep(pya.QGroupBox):
         form.addRow("Layer colours:", lyp_box)
 
         opt_row = pya.QHBoxLayout()
-        self.options_button = fold_button(self, "Options", self._options)
-        self.options_button.toggled += self._options_toggled
+        self.options_button = fold_button(self, "Options", self._options, self._options_toggled)
         opt_row.addWidget(self.options_button)
         opt_row.addStretch(1)
         layout.addLayout(opt_row)

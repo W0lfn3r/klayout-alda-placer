@@ -74,18 +74,6 @@ class SettingsWindow(pya.QDialog):
         self.tabs.currentChanged += self._tab_changed
         left_lay.addWidget(self.tabs, 1)
 
-        # Corner widget on tab bar: Job JSON ▸ toggle
-        self.json_button = pya.QToolButton(self.tabs)
-        self.json_button.icon = icons.make("json", self)
-        self.json_button.iconSize = pya.QSize(15, 15)
-        self.json_button.text = " Job JSON ▸"
-        self.json_button.toolButtonStyle = pya.Qt.ToolButtonTextBesideIcon
-        self.json_button.checkable = True
-        self.json_button.autoRaise = True
-        self.json_button.toolTip = "Show or hide the live job.json preview on the right"
-        self.json_button.toggled += self._toggle_json
-        self.tabs.setCornerWidget(self.json_button, pya.Qt.TopRightCorner)
-
         # --- Tab 0: Setup & Hierarchy -----------------------------------------------------------
         setup_tab = pya.QWidget(self.tabs)
         setup_lay = pya.QHBoxLayout(setup_tab)
@@ -102,27 +90,24 @@ class SettingsWindow(pya.QDialog):
         self._scope_header = wrapping_label("", setup_tab)
         right_col.addWidget(self._scope_header)
 
-        scroll = pya.QScrollArea(setup_tab)
-        scroll.widgetResizable = True
-        scroll.frameShape = pya.QFrame.NoFrame
-        self._scope_stack = pya.QStackedWidget(scroll)
-        scroll.setWidget(self._scope_stack)
-        right_col.addWidget(scroll, 1)
+        # Each scope page has its own QScrollArea so TOP/Subckt never inherit Global's tall height
+        self._scope_stack = pya.QStackedWidget(setup_tab)
+        right_col.addWidget(self._scope_stack, 1)
 
-        # Reusable inline sweep editor (List vs. Start/Step/Stop Range or choice checkboxes)
+        # Reusable inline value / sweep editor (List vs. Start/Step/Stop Range or choice checkboxes)
         self._sweep_box = self._build_sweep_editor(setup_tab)
         self._sweep_box.visible = False
         right_col.addWidget(self._sweep_box)
         setup_lay.addLayout(right_col, 1)
 
-        # Scope stack page 0: Global
+        # Scope stack page 0: Global (own scroll area)
         self._global_page = self._build_global_page(saved, extra_text)
-        self._scope_stack.addWidget(self._global_page)
-        # Scope stack page 1: TOP / Subcircuit dynamic parameter form
+        self._scope_stack.addWidget(_wrap_scroll(self._global_page, self._scope_stack))
+        # Scope stack page 1: TOP / Subcircuit dynamic parameter form (own scroll area)
         self._block_page = pya.QWidget(self._scope_stack)
         self._block_layout = pya.QVBoxLayout(self._block_page)
-        self._block_layout.setContentsMargins(2, 2, 2, 2)
-        self._scope_stack.addWidget(self._block_page)
+        self._block_layout.setContentsMargins(2, 2, 6, 2)
+        self._scope_stack.addWidget(_wrap_scroll(self._block_page, self._scope_stack))
 
         self.tabs.addTab(setup_tab, "Setup && Hierarchy")
 
@@ -163,6 +148,13 @@ class SettingsWindow(pya.QDialog):
         foot.addWidget(self.import_button)
         self.help_button = HelpButton("advanced", self)
         foot.addWidget(self.help_button)
+        self.json_button = pya.QPushButton(" Job JSON ▸", self)
+        self.json_button.autoDefault = False
+        self.json_button.icon = icons.make("json", self)
+        self.json_button.iconSize = pya.QSize(15, 15)
+        self.json_button.toolTip = "Show or hide the live job.json preview on the right"
+        self.json_button.clicked += self._toggle_json
+        foot.addWidget(self.json_button)
         foot.addStretch(1)
         self.cancel_button = pya.QPushButton("Cancel", self)
         self.cancel_button.autoDefault = False
@@ -291,11 +283,11 @@ class SettingsWindow(pya.QDialog):
         lay.addWidget(self._sw_preview)
 
         btns = pya.QHBoxLayout()
-        self._sw_apply = pya.QPushButton("Apply sweep", box)
+        self._sw_apply = pya.QPushButton("Apply", box)
         self._sw_apply.autoDefault = False
         self._sw_apply.clicked += self._apply_sweep
         btns.addWidget(self._sw_apply)
-        self._sw_clear = pya.QPushButton("Clear sweep", box)
+        self._sw_clear = pya.QPushButton("Clear", box)
         self._sw_clear.autoDefault = False
         self._sw_clear.clicked += self._clear_sweep
         btns.addWidget(self._sw_clear)
@@ -401,9 +393,9 @@ class SettingsWindow(pya.QDialog):
             field, getter, setter = _value_widget(opt, val, box, self._opt_edited)
             field.toolTip = opt.get("help", "")
             row.addWidget(field, 1)
-            reset = pya.QToolButton(box)
-            reset.text = "↺"
-            reset.autoRaise = True
+            reset = pya.QPushButton("↺", box)
+            reset.autoDefault = False
+            reset.setFixedWidth(30)
             reset.toolTip = "Reset to engine default (%r)" % (default,)
             reset.visible = val != default
             reset.clicked += self._make_resetter(key, default, setter)
@@ -601,10 +593,10 @@ class SettingsWindow(pya.QDialog):
                                             len(sw["values"])), box)
             chip.styleSheet = "color: %s; font-weight: bold;" % icons.AMBER
             row.addWidget(chip, 1)
-            clear_btn = pya.QToolButton(box)
-            clear_btn.text = "×"
-            clear_btn.autoRaise = True
-            clear_btn.toolTip = "Remove sweep"
+            clear_btn = pya.QPushButton("×", box)
+            clear_btn.autoDefault = False
+            clear_btn.setFixedWidth(32)
+            clear_btn.toolTip = "Clear values"
             clear_btn.clicked += self._make_sweep_clearer(scope, key)
             row.addWidget(clear_btn)
         elif allow_single:
@@ -621,11 +613,12 @@ class SettingsWindow(pya.QDialog):
             info.styleSheet = "color: #888888; font-style: italic;"
             row.addWidget(info, 1)
 
-        sw_btn = pya.QToolButton(box)
+        sw_btn = pya.QPushButton("", box)
+        sw_btn.autoDefault = False
+        sw_btn.setFixedWidth(32)
         sw_btn.icon = icons.make("sweep", self, color=icons.AMBER if sw else None)
-        sw_btn.iconSize = pya.QSize(16, 16)
-        sw_btn.autoRaise = True
-        sw_btn.toolTip = "Sweep %s.%s (List or Start/Step/Stop Range)" % (scope, key)
+        sw_btn.iconSize = pya.QSize(15, 15)
+        sw_btn.toolTip = "Set or sweep %s.%s" % (scope, key)
         sw_btn.clicked += self._make_sweep_opener(scope, key)
         row.addWidget(sw_btn)
         self._block_layout.addWidget(box)
@@ -673,7 +666,7 @@ class SettingsWindow(pya.QDialog):
             return
         self._sweep_target = (scope, key)
         sw = self.runs.get_sweep(scope, key)
-        self._sweep_box.title = "Sweep %s.%s" % (scope, key)
+        self._sweep_box.title = "%s.%s" % (scope, key)
         is_choice = opt["kind"] == "choice"
         self._sw_list_radio.visible = not is_choice
         self._sw_range_radio.visible = not is_choice
@@ -779,7 +772,8 @@ class SettingsWindow(pya.QDialog):
     # --- Right-side Job JSON Drawer & Tab Refresh -----------------------------------------------
 
     @guarded
-    def _toggle_json(self, on) -> None:
+    def _toggle_json(self) -> None:
+        on = not self._json_pane.visible
         self._json_pane.visible = on
         self.json_button.text = " Hide JSON ◂" if on else " Job JSON ▸"
         if on:
@@ -985,6 +979,14 @@ def _value_widget(option: dict, value, parent, on_change) -> tuple:
         box.setFocusProxy(edit)
         return box, (lambda: edit.text), set_s
     return edit, (lambda: edit.text), set_s
+
+
+def _wrap_scroll(widget: pya.QWidget, parent) -> pya.QScrollArea:
+    scroll = pya.QScrollArea(parent)
+    scroll.widgetResizable = True
+    scroll.frameShape = pya.QFrame.NoFrame
+    scroll.setWidget(widget)
+    return scroll
 
 
 def _json_or_text(text: str):

@@ -87,20 +87,20 @@ def path_row(parent, edit: pya.QLineEdit, on_browse) -> pya.QWidget:
     return box
 
 
-def fold_button(parent, text: str, widget: pya.QWidget) -> pya.QToolButton:
-    """A flat toggle button that shows / hides widget (folded at start); QToolButton avoids
-    macOS painting checked QPushButtons in primary accent blue."""
-    button = pya.QToolButton(parent)
-    button.text = text + " ▸"
-    button.checkable = True
-    button.autoRaise = True
-    button.toolButtonStyle = pya.Qt.ToolButtonTextOnly
+def fold_button(parent, text: str, widget: pya.QWidget, on_toggle=None) -> pya.QPushButton:
+    """A native push button that shows / hides widget (folded at start); non-checkable so macOS
+    keeps the normal neutral rounded button style instead of painting it primary blue."""
+    button = pya.QPushButton(text + " ▸", parent)
+    button.autoDefault = False
     widget.visible = False
 
-    def toggled(on):
+    def toggle():
+        on = not widget.visible
         widget.visible = on
         button.text = text + (" ▾" if on else " ▸")
-    button.toggled += toggled
+        if on_toggle is not None:
+            on_toggle(on)
+    button.clicked += toggle
     return button
 
 

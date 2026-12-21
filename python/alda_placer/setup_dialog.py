@@ -81,8 +81,7 @@ class SetupDialog(pya.QDialog):
         self._allow_rust.checked = self._rust_before
         self._allow_rust.toggled += self._option_changed
         opt.addWidget(self._allow_rust)
-        self._fold = fold_button(self, "Options", self._options)
-        self._fold.toggled += self._fold_options
+        self._fold = fold_button(self, "Options", self._options, self._fold_options)
 
         self._phase = wrapping_label("", self)
         self._bar = pya.QProgressBar(self)
