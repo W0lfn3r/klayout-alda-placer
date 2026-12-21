@@ -13,7 +13,8 @@ import os
 import pya
 
 from alda_placer import engine, params, pdks, placement, runner
-from alda_placer.run_panel import fold_button, form_layout, guarded, path_row, row_widget, wrapping_label
+from alda_placer.run_panel import (HelpButton, fold_button, form_layout, guarded, path_row, row_widget,
+                                   wrapping_label)
 
 _AUTO = "(detect from the netlist)"
 _label = wrapping_label
@@ -50,7 +51,11 @@ class NetlistStep(pya.QGroupBox):
         self.netlist = pya.QLineEdit(s.get("netlist", ""), self)
         self.netlist.placeholderText = "SPICE file (empty: a random demo netlist on sky130A)"
         self.netlist.editingFinished += self._edited
-        layout.addWidget(path_row(self, self.netlist, self._browse))
+        row = pya.QHBoxLayout()
+        row.addWidget(path_row(self, self.netlist, self._browse), 1)
+        self.help_button = HelpButton("netlist", self)
+        row.addWidget(self.help_button)
+        layout.addLayout(row)
         self.summary = _label("", self)
         layout.addWidget(self.summary)
 
@@ -263,6 +268,8 @@ class PdkStep(pya.QGroupBox):
                                    "then the engine's copy of the PDK's")
         self.lyp_button.clicked += self._choose_lyp
         row.addWidget(self.lyp_button, 0, pya.Qt.AlignTop)
+        self.help_button = HelpButton("pdk", self)
+        row.addWidget(self.help_button, 0, pya.Qt.AlignTop)
         layout.addLayout(row)
         self.refresh()
 

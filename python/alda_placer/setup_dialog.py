@@ -12,7 +12,7 @@ import shlex
 import pya
 
 from alda_placer import engine, engine_setup
-from alda_placer.run_panel import LogWindow, guarded, wrapping_label
+from alda_placer.run_panel import HelpButton, LogWindow, guarded, wrapping_label
 from alda_placer.runner import Process
 
 _POLL_MS = 100
@@ -99,6 +99,8 @@ class SetupDialog(pya.QDialog):
         row.addWidget(fold)
         row.addStretch(1)
         row.addWidget(self._log_button)
+        self.help_button = HelpButton("setup", self)
+        row.addWidget(self.help_button)
         layout.addLayout(row)
         layout.addWidget(self._options)
         layout.addWidget(self._phase)

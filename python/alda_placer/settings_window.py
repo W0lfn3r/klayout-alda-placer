@@ -13,7 +13,8 @@ import pya
 
 from alda_placer import options, runs as runs_model
 from alda_placer.runs_page import RunsPage, SubcktsPage
-from alda_placer.run_panel import fold_button, form_layout, guarded, path_row, row_widget, wrapping_label
+from alda_placer.run_panel import (HelpButton, fold_button, form_layout, guarded, path_row, row_widget,
+                                   wrapping_label)
 
 # label -> (run_mode, topology, optimizer)
 ALGORITHMS = (
@@ -176,6 +177,8 @@ class SettingsWindow(pya.QDialog):
         self.import_button.clicked += self._import_clicked
         row.addWidget(self.import_button)
         row.addStretch(1)
+        self.help_button = HelpButton("advanced", self)
+        row.addWidget(self.help_button)
         self.ok_button = pya.QPushButton("OK", self)
         self.ok_button.autoDefault = False      # Enter in a value field must not close the window
         self.ok_button.clicked += lambda: self.accept()     # clicked(checked): accept() takes none

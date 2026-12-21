@@ -11,10 +11,13 @@ import traceback
 
 import pya
 
-from alda_placer import runner
+from alda_placer import __version__, runner
 
 _POLL_MS = 100
 _PHASE_CHARS = 160          # the phase line shows the start of an error; the log has all of it
+GUIDE_URL = "https://github.com/W0lfn3r/klayout-alda-placer/blob/v%s/docs/guide/%s"
+HELP = {"netlist": "steps.md#1-netlist", "pdk": "steps.md#2-pdk",       # ? button -> guide page
+        "placement": "steps.md#3-placement", "advanced": "advanced.md", "setup": "setup.md#the-engine"}
 
 
 def guarded(method):
@@ -183,6 +186,30 @@ def _open_path(path: str) -> None:
     """A file or folder in the system's own program (text editor, Finder / Explorer / file manager)."""
     if path and os.path.exists(path):
         pya.QDesktopServices.openUrl(pya.QUrl.fromLocalFile(path))
+
+
+def help_url(page: str) -> str:
+    """The guide page of a ? button, on the tag of this plugin version."""
+    return GUIDE_URL % (__version__, HELP[page])
+
+
+def _open_url(url: str) -> None:
+    pya.QDesktopServices.openUrl(pya.QUrl(url))
+
+
+class HelpButton(pya.QToolButton):
+    """?: opens the guide page of its step or window (HELP) in the browser."""
+
+    def __init__(self, page: str, parent):
+        super().__init__(parent)
+        self.page = page
+        self.text = "?"
+        self.toolTip = "Help: the user guide's page on this (opens in the browser)"
+        self.clicked += self._open
+
+    @guarded
+    def _open(self) -> None:
+        _open_url(help_url(self.page))
 
 
 class RunPanel(pya.QWidget):

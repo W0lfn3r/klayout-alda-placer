@@ -14,7 +14,7 @@ from typing import Optional, Tuple
 import pya
 
 from alda_placer import runs
-from alda_placer.run_panel import duration, guarded, wrapping_label
+from alda_placer.run_panel import HelpButton, duration, guarded, wrapping_label
 from alda_placer.settings_window import ALGORITHMS, WEIGHTS, SettingsWindow
 
 # preset -> (ILP time limit s, gap, warmup runs, SPSA s per run Python, native): engine SOLVER_PRESETS
@@ -73,6 +73,8 @@ class PlacementStep(pya.QGroupBox):
         self.advanced_button.toolTip = "algorithm, seed, cost weights, the engine's options, the job"
         self.advanced_button.clicked += self._open_advanced
         row.addWidget(self.advanced_button)
+        self.help_button = HelpButton("placement", self)
+        row.addWidget(self.help_button)
         layout.addLayout(row)
         self.gds = pya.QCheckBox("Write a GDS and open it in a new view", self)
         self.gds.checked = s.get("gds", True)

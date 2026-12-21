@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "python"))
 
 from alda_placer import engine, engine_setup, options, runner  # noqa: E402
 from alda_placer import dialog as dialog_mod  # noqa: E402
-from alda_placer import runs, runs_page, setup_dialog  # noqa: E402
+from alda_placer import run_panel, runs, runs_page, setup_dialog  # noqa: E402
 
 TMP = tempfile.mkdtemp(prefix="alda_ui_")
 RESULTS = []
@@ -843,6 +843,40 @@ def test_setup():
     check("Close: window and its log closed", not s.visible and not s._log.visible)
 
 
+def _anchors(path):
+    """GitHub's anchors of a Markdown file's headings."""
+    out = set()
+    for line in open(path, encoding="utf-8"):
+        if line.startswith("#"):
+            title = line.lstrip("#").strip().lower()
+            out.add("".join(c for c in title if c.isalnum() or c in " -_").replace(" ", "-"))
+    return out
+
+
+def test_help():
+    opened = []
+    run_panel._open_url = opened.append
+    d = new_dialog(CURRENT)
+    s = setup_dialog.SetupDialog(None)
+    buttons = [d._netlist.help_button, d._pdk.help_button, d._placement.help_button,
+               d._placement._dialog.help_button, s.help_button]
+    for b in buttons:
+        b.click()
+    s.close()
+    d.close()
+    guide = os.path.join(HERE, "..", "docs", "guide")
+    check("? per step and window opens its guide page on this version's tag",
+          len(opened) == len(buttons) and all(u.startswith(run_panel.GUIDE_URL % (run_panel.__version__, ""))
+                                              for u in opened), opened)
+    missing = []
+    for u in opened:
+        page, _, anchor = u.rsplit("/", 1)[1].partition("#")
+        path = os.path.join(guide, page)
+        if not os.path.isfile(path) or (anchor and anchor not in _anchors(path)):
+            missing.append(u)
+    check("every ? page and heading exists in docs/guide", not missing, missing)
+
+
 def test_pdk_list():
     d = new_dialog(CURRENT, {"netlist": "", "pdk": "gpdk090", "pdk_root": "/x", "extract": {}})
     pump(limit=0.2)
@@ -904,7 +938,7 @@ def test_pdk_list():
 
 def main():
     for test in (test_startup, test_netlist_and_pdk, test_pdk_list, test_place_log_cancel_close,
-                 test_advanced_window, test_runs_window, test_setup):
+                 test_advanced_window, test_runs_window, test_setup, test_help):
         print("== %s" % test.__name__, flush=True)
         try:
             test()

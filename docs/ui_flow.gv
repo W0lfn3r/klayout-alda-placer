@@ -65,6 +65,7 @@ digraph alda_placer_ui {
       st_cancel [label="Cancel\n(only while running)"];
       b_engine  [label="Engine…\n(off while running)"];
       b_log     [label="Log…"];
+      b_help    [label="?  (each step, Advanced…,\nengine window)"];
       b_place   [label="Place\n(off: no engine, busy, runs name a\nsubckt the netlist lacks;\nempty netlist = demo run)"];
       w_views   [label="Question box:\nmore than 25 runs → views; Place?", shape=note, fillcolor="#fffbe6"];
       b_openall [label="Open all placed runs (N)\n(exhaustive: the other placed runs)"];
@@ -203,6 +204,8 @@ digraph alda_placer_ui {
   nl_read    -> f_runlog   [style=dashed];
   b_log      -> lg_text    [label="last run's log", style=dotted, lhead=cluster_log];
   b_engine   -> su_head    [style=dotted, lhead=cluster_setup];
+  guide      [label="browser: docs/guide/<page>.md\non the tag v<version>\n(run_panel.HELP)", shape=note];
+  b_help     -> guide      [style=dotted];
   b_close    -> cl_save;
 
   lg_open    -> os_editor  [style=dotted];
