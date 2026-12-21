@@ -6,8 +6,8 @@
  <version>0.5.0</version>
  <api-version/>
  <title>ALDA analog placer</title>
- <doc>Analog device placement: a SPICE netlist and an installed PDK (sky130 dictionary included; the PDK list shows every PDK of the root and its state) to a spacing-correct placement, opened as a layout in KLayout. Needs Python 3.12-3.13 and internet once for the engine setup; Linux and macOS (Windows x64 checked in CI).</doc>
- <doc-url>https://github.com/W0lfn3r/klayout-alda-placer</doc-url>
+ <doc>Analog device placement: a SPICE netlist to a spacing-correct placement, opened as a layout in KLayout. The engine brings its PDKs (sky130A, gf180mcuD) with their own PCells. Needs Python 3.12-3.13 and internet once for the engine setup; Linux and macOS (Windows x64 checked in CI).</doc>
+ <doc-url>https://github.com/W0lfn3r/klayout-alda-placer/blob/v0.5.0/docs/guide/index.md</doc-url>
  <url>git+https://github.com/W0lfn3r/klayout-alda-placer[v0.5.0]</url>
  <license>Apache-2.0</license>
  <author>W0lfn3r</author>

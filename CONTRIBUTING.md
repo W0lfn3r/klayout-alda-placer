@@ -29,12 +29,13 @@ engine folder**.
 
 ## Release
 
-1. Bump `<version>` and the tag in `<url>` of `grain.xml` and `__version__` in
+1. Bump `<version>` and the tag in `<url>` and `<doc-url>` of `grain.xml` and `__version__` in
    `python/alda_placer/__init__.py`. A new engine tag: wait until its CI has attached the
    `alda_native` wheels and `SHA256SUMS` to the GitHub release, then `python3 tools/pin_engine.py
    <tag>` (tag, tarball sha256, wheel sha256s into `engine.lock`) and check the lock's `include`
    list against the tag's tree.
-2. Merge `dev/wmi` into `main`, `git tag -a v<version>`, push `main` and the tag.
+2. Merge `dev/wmi` into `main`, `git tag -a v<version>`, push `main` and the tag. Then open
+   `<doc-url>` and every page of `HELP` in `run_panel.py` on the tag: each must load.
 3. Salt Mine: register the package at [klayout.de](https://www.klayout.de) (the `grain.xml` URL
    points at the tag).
 
