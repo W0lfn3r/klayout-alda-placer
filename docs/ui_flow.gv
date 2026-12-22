@@ -3,7 +3,7 @@
 // Shapes: box = button or field, note = window, ellipse = action, diamond = decision,
 // cylinder = file. Solid edges = click / event, dashed = result, dotted = opens a window.
 // Any slot that raises shows a warning box with the traceback (run_panel.guarded).
-// Kept by hand from python/alda_placer/{menu,dialog,steps,placement,run_panel,setup_dialog}.py;
+// Kept by hand from python/alda_placer/{menu,dialog,steps,placement,settings_window,runs_page,run_panel,setup_dialog}.py;
 // tools/ui_check.py clicks through the same flows in KLayout.
 
 digraph alda_placer_ui {
@@ -15,79 +15,83 @@ digraph alda_placer_ui {
 
   // ---------------------------------------------------------------- main window
   subgraph cluster_main {
-    label="Placer window (dialog.py)"; style="rounded"; color="#4a6fd0";
+    label="Placer window (dialog.py, modeless)"; style="rounded"; color="#4a6fd0";
 
     startup  [label="opens: timer 0 ms\n_first_look", shape=ellipse, fillcolor="#ffffff"];
     ready    [label="engine installed and\nengine.lock tag current?", shape=diamond, fillcolor="#fff6d0"];
+    banner   [label="inline warning banner:\nInstall Engine… / Open Advanced…", shape=ellipse, fillcolor="#fff6d0"];
 
     subgraph cluster_netlist {
-      label="1  Netlist (steps.NetlistStep)"; color="#888888";
+      label="1  Netlist & PDK (steps.NetlistStep)"; color="#888888";
       nl_browse  [label="Browse…"];
       nl_field   [label="path field\n(edit, Enter / leave)"];
-      nl_options [label="Options\n(toggle)"];
-      nl_optbox  [label="Options area:\nTop subckt, Parameter files\nbox + Add…", shape=ellipse, fillcolor="#ffffff"];
-      nl_params  [label="Parameter files box\n(typing: no auto read;\nused by Read again / Place)"];
+      nl_demo    [label="Try demo netlist →\n(visible only when empty)"];
+      nl_options [label="Options ▸\n(flat toggle)"];
+      nl_optbox  [label="Options area:\nTop subckt, Parameter files + Add…,\nLayer colours…", shape=ellipse, fillcolor="#ffffff"];
+      nl_params  [label="Parameter files box\n(typing: no auto read;\nused by reload / Place)"];
       nl_top     [label="Top subckt\n(pick from list)"];
       nl_add     [label="Add…\n(parameter file)"];
-      nl_reread  [label="Read again"];
-      nl_devices [label="Devices…\n(enabled after a good read)"];
+      nl_reread  [label="Reload icon"];
+      nl_devices [label="N devices ▸\n(visible after a good read)"];
       nl_read    [label="read()\nengine, stop_after: generate", shape=ellipse, fillcolor="#ffffff"];
       nl_check   [label="netlist empty /\nfile missing?", shape=diamond, fillcolor="#fff6d0"];
-      nl_ok      [label="summary ✓ devices → blocks · PDK · top\nDevices… on, estimate updated", shape=ellipse, fillcolor="#e3f5e3"];
-      nl_rules   [label="⚠ needs PDK rules\nrules_needed = True\n(Place off, hint shown)", shape=ellipse, fillcolor="#fde2e2"];
-      nl_fail    [label="⚠ could not read\n(status line says why)", shape=ellipse, fillcolor="#fde2e2"];
-      nl_forget  [label="forget old netlist:\nrules_needed = False, Devices… off\n(empty = demo netlist)", shape=ellipse, fillcolor="#ffffff"];
-    }
-
-    subgraph cluster_pdk {
-      label="2  PDK (steps.PdkStep)"; color="#888888";
-      pdk_combo  [label="PDK list (pdks.catalog)\nroot PDKs + dictionaries,\nstate in words; detect / choose"];
-      pdk_root   [label="PDK root field\n+ Browse…"];
-      pdk_list   [label="reload_names(): list again,\nchoice kept", shape=ellipse, fillcolor="#ffffff"];
-      pdk_nodict [label="not supported yet:\nstatus + log note,\nPrepare hidden", shape=ellipse, fillcolor="#fde2e2"];
-      pdk_help   [label="How to add…"];
-      pdk_helpbox[label="Message box:\ndictionary folder, shipped\ndictionary, README", shape=note, fillcolor="#fffbe6"];
-      pdk_folder [label="Open folder\n(~/.klayout/alda_placer/pdk/<pdk>)"];
-      pdk_all    [label="[ ] all models of the PDK\n(hidden for gpdk090 / no PDK;\nforced on without a netlist)"];
-      pdk_status [label="refresh(): status line,\nPrepare enabled?", shape=ellipse, fillcolor="#ffffff"];
-      pdk_prep   [label="Prepare rules"];
-      pdk_spec   [label="characterize.json\nexists?", shape=diamond, fillcolor="#fff6d0"];
-      pdk_conv   [label="pdk_convert.py\n(recipe → spec)", shape=ellipse, fillcolor="#ffffff"];
-      pdk_dry    [label="characterize_pdk.py\n--dry-run", shape=ellipse, fillcolor="#ffffff"];
-      pdk_need   [label="anything to\nmeasure?", shape=diamond, fillcolor="#fff6d0"];
-      pdk_ask    [label="Question box:\nMeasure … about N min?", shape=note, fillcolor="#fffbe6"];
-      pdk_ext    [label="characterize_pdk.py\n(extract → pdk.json)", shape=ellipse, fillcolor="#ffffff"];
-      pdk_skip   [label="status: Preparing\nrules skipped", shape=ellipse, fillcolor="#ffffff"];
-      pdk_reread [label="reread(): PDK list,\nthen netlist read()", shape=ellipse, fillcolor="#e3f5e3"];
+      nl_ok      [label="summary ✓ devices → blocks · top\ndetected_pdk set, N devices ▸ shown,\nestimate updated", shape=ellipse, fillcolor="#e3f5e3"];
+      nl_fail    [label="summary ⚠ the engine's message;\ndetected_pdk = None, Place stays on", shape=ellipse, fillcolor="#fde2e2"];
+      nl_forget  [label="forget old netlist:\nDevices hidden, demo bar shown", shape=ellipse, fillcolor="#ffffff"];
+      pdk_combo  [label="PDK list: Auto (detected)\n+ pdks.names"];
+      pdk_list   [label="reload_names()", shape=ellipse, fillcolor="#ffffff"];
+      pdk_status [label="refresh_pdk(): status + layer colours", shape=ellipse, fillcolor="#ffffff"];
+      pdk_reread [label="reread(): netlist read()\nwith the chosen PDK", shape=ellipse, fillcolor="#e3f5e3"];
+      pdk_lyp    [label="Layer colours…\n(inside Options)"];
+      pdk_has    [label="your .lyp set\nfor this PDK?", shape=diamond, fillcolor="#fff6d0"];
+      pdk_ask    [label="Question box:\nOpen / Reset / Cancel", shape=note, fillcolor="#fffbe6"];
+      pdk_reset  [label="your .lyp removed:\nnext source applies", shape=ellipse, fillcolor="#ffffff"];
+      pdk_order  [label="placement.layer_file():\nyour .lyp → KLayout technology\n→ engine's tech/*.lyp → defaults", shape=ellipse, fillcolor="#ffffff"];
     }
 
     subgraph cluster_place {
-      label="3  Placement (placement.PlacementStep)"; color="#888888";
+      label="2  Placement (placement.PlacementStep)"; color="#888888";
       pl_quality [label="Quality: Fast / Balanced / Precise"];
       pl_gds     [label="[x] Write a GDS and open it"];
-      pl_adv     [label="Advanced…"];
+      pl_adv     [label="Advanced… (badge)"];
       pl_est     [label="expected run time", shape=ellipse, fillcolor="#ffffff"];
     }
 
     subgraph cluster_bottom {
       label="Status line and buttons"; color="#888888";
-      st_line   [label="status line\n(Running… / ✓ Done / ⚠ Failed …)", shape=ellipse, fillcolor="#ffffff"];
+      st_line   [label="status line\n(Running… / ⚠ Failed …)", shape=ellipse, fillcolor="#ffffff"];
       st_cancel [label="Cancel\n(only while running)"];
       b_engine  [label="Engine…\n(off while running)"];
       b_log     [label="Log…"];
-      b_place   [label="Place\n(off: no engine, rules needed, busy;\nempty netlist = demo run)"];
-      w_warn    [label="Warning box:\nextra job keys are no JSON object\n(no run)", shape=note, fillcolor="#fffbe6"];
+      b_help    [label="Help (Placer, Advanced…,\nengine window)"];
+      b_place   [label="Place\n(off: no engine, busy, runs name a\nsubckt the netlist lacks;\nempty netlist = demo run)"];
+      w_views   [label="Question box:\nmore than 25 runs → views; Place?", shape=note, fillcolor="#fffbe6"];
+      b_openall [label="Open all placed runs (N)\n(exhaustive: the other placed runs)"];
+      w_warn    [label="Warning box:\nOther keys (JSON) is no JSON object\n(no run)", shape=note, fillcolor="#fffbe6"];
       w_error   [label="Warning box:\ninternal error + traceback\n(any slot that raised)", shape=note, fillcolor="#fffbe6"];
       b_close   [label="Close"];
-      pl_run    [label="engine main.py\n(job of the 3 steps + extra keys)", shape=ellipse, fillcolor="#ffffff"];
-      pl_result [label="result above the status line:\narea, HPWL, cost; GDS opened\nin a new KLayout view", shape=ellipse, fillcolor="#e3f5e3"];
+      pl_run    [label="engine main.py\n(job of the 2 steps + advanced\noptions + top_runs + placer_map + other keys)", shape=ellipse, fillcolor="#ffffff"];
+      pl_result [label="result above the status line:\narea, HPWL, cost; GDS opened\nin a new KLayout view with the\nlayer colours of step 1;\nseveral runs: cost per run, one view\nper run named by its label, merged runs", shape=ellipse, fillcolor="#e3f5e3"];
       cl_save   [label="save settings.json,\nkill a running process,\nclose log / devices windows\n(also on Esc / window X)", shape=ellipse, fillcolor="#ffffff"];
     }
   }
 
   // ---------------------------------------------------------------- pop-up windows
-  w_devices [label="Devices window\n(table of blocks, groups,\ndummies, dropped)", shape=note, fillcolor="#fffbe6"];
-  w_adv     [label="Advanced settings window\nalgorithm, seed, weights,\nengine options, extra JSON\n[OK]", shape=note, fillcolor="#fffbe6"];
+  w_devices [label="Devices window\n(filterable table sorted by Block:\nblocks, groups, dummies, dropped)", shape=note, fillcolor="#fffbe6"];
+  subgraph cluster_adv {
+    label="Advanced settings window (settings_window.SettingsWindow, modal)"; style="rounded"; color="#4a6fd0";
+    w_adv     [label="tabs: Setup & Hierarchy | Runs (N)\nShow JSON ▸ / Hide JSON ◂ drawer\n[Export…] [Import…] [Help] [Cancel] [Apply]"];
+    ad_tree   [label="Scope tree: Global | TOP | subckts\nGlobal: algorithm, seed, weights,\nfilterable Engine options (Ctrl+F, ↺ reset)"];
+    ad_sweep  [label="Inline Sweep editor (Enter applies):\nList (raw) | Range (Start/Step/Stop)\nor choice checkboxes; Apply / Clear / Close"];
+    ad_subval [label="Subckt single value -> placer_map\n(Algorithm dropdown + per-key fields)"];
+    ad_extra  [label="Other keys (JSON) ▸"];
+    ad_prev   [label="Job sent to the engine\n(right-side QSplitter drawer, Copy, live)", shape=ellipse, fillcolor="#ffffff"];
+    ad_runs   [label="Runs (runs_page.RunsPage):\nAll combinations | Paired (1-to-1) | One at a time;\nInclude Nominal; On checkboxes, muted inherited cells;\n+ Add run, Remove selected, Clear all, + Add column, Delete"];
+    ad_commit [label="Cancel restores snapshot;\nApply commits changes", shape=ellipse, fillcolor="#ffffff"];
+    ad_gone   [label="a subckt the netlist lacks:\nmarked ⚠, Place off, banner names it", shape=ellipse, fillcolor="#ffffff"];
+    ad_import [label="Import: placement keys, options,\ntop_runs, placer_map; not netlist / PDK", shape=note, fillcolor="#fffbe6"];
+    ad_list   [label="option list: options.json cache\nelse main.py --describe-options", shape=ellipse, fillcolor="#ffffff"];
+  }
   w_file    [label="system file dialog", shape=note, fillcolor="#fffbe6"];
 
   subgraph cluster_log {
@@ -128,11 +132,15 @@ digraph alda_placer_ui {
   menu -> startup;
   startup -> ready;
   ready -> su_head        [label="no (first time /\nnew release)", style=dotted, lhead=cluster_setup];
+  ready -> banner         [label="Later / stale subckt", style=dashed];
+  banner -> su_head       [label="Install Engine…", style=dotted, lhead=cluster_setup];
+  banner -> w_adv         [label="Open Advanced…", style=dotted];
   ready -> nl_read        [label="yes, a netlist\nis saved"];
 
   nl_browse  -> w_file    [style=dotted];
   w_file     -> nl_read   [label="file chosen", style=dashed];
   nl_field   -> nl_read   [label="changed"];
+  nl_demo    -> pl_run    [label="demo run"];
   nl_options -> nl_optbox [label="shows / hides", style=dotted];
   nl_optbox  -> nl_top    [style=invis];
   nl_params  -> nl_reread [label="then", style=dashed];
@@ -143,54 +151,61 @@ digraph alda_placer_ui {
   nl_read    -> nl_check;
   nl_check   -> nl_forget [label="yes"];
   nl_check   -> nl_ok     [label="no, engine run ok", style=dashed];
-  nl_check   -> nl_rules  [label="no, models unknown /\nno rules", style=dashed];
-  nl_check   -> nl_fail   [label="no, other error", style=dashed];
-  nl_rules   -> pdk_status[style=dashed];
+  nl_check   -> nl_fail   [label="no, engine error", style=dashed];
+  nl_ok      -> pdk_list  [label="netlist_read()", style=dashed];
+  nl_ok      -> pdk_status[style=dashed];
+  nl_fail    -> pdk_status[style=dashed];
   nl_devices -> w_devices [style=dotted];
 
-  pdk_combo  -> pdk_status;
-  pdk_combo  -> pdk_nodict [label="no dictionary", style=dashed];
-  pdk_nodict -> pdk_help   [style=dotted];
-  pdk_help   -> pdk_helpbox;
-  pdk_root   -> pdk_list   [label="edited / browsed"];
+  pdk_combo  -> pdk_status [label="changed"];
+  pdk_combo  -> pdk_reread [label="changed"];
   pdk_list   -> pdk_status;
-  pdk_prep   -> pdk_spec;
-  pdk_spec   -> pdk_conv   [label="no"];
-  pdk_spec   -> pdk_dry    [label="yes (never overwritten)"];
-  pdk_conv   -> pdk_dry    [label="ok", style=dashed];
-  pdk_all    -> pdk_dry    [label="--models all / netlist", style=dashed];
-  pdk_all    -> pdk_ext    [label="same scope", style=dashed];
-  pdk_dry    -> pdk_need   [style=dashed];
-  pdk_need   -> pdk_reread [label="no: rules complete"];
-  pdk_need   -> pdk_ask    [label="yes", style=dotted];
-  pdk_ask    -> pdk_ext    [label="Yes"];
-  pdk_ask    -> pdk_skip   [label="No"];
-  pdk_ext    -> pdk_reread [label="ok", style=dashed];
   pdk_reread -> nl_read;
+  pdk_lyp    -> pdk_has;
+  pdk_has    -> w_file     [label="no", style=dotted];
+  pdk_has    -> pdk_ask    [label="yes", style=dotted];
+  pdk_ask    -> w_file     [label="Open", style=dotted];
+  pdk_ask    -> pdk_reset  [label="Reset"];
+  w_file     -> pdk_status [label=".lyp chosen: yours\nfor this PDK", style=dashed];
+  pdk_reset  -> pdk_status;
+  pdk_status -> pdk_order  [style=dashed];
+  pdk_order  -> pl_result  [label="also used\nwhen the GDS opens", style=dashed];
 
   pl_quality -> pl_est;
-  w_adv      -> pl_est     [label="algorithm, warmups, engine\noptions change it live", style=dashed, constraint=false];
   pl_adv     -> w_adv      [style=dotted];
-  w_adv      -> pl_est     [label="OK", style=dashed];
+  ad_list    -> ad_tree    [style=dashed];
+  ad_tree    -> ad_sweep   [label="sweep icon"];
+  ad_tree    -> ad_subval  [label="subckt scope"];
+  ad_tree    -> ad_prev    [style=dashed];
+  ad_sweep   -> ad_runs    [label="Apply / Clear\nupdates sweeps", style=dashed];
+  ad_subval  -> ad_prev    [label="placer_map", style=dashed];
+  ad_extra   -> ad_prev    [style=dashed];
+  ad_runs    -> ad_prev    [label="top_runs", style=dashed];
+  ad_runs    -> ad_gone    [style=dashed];
+  ad_subval  -> ad_gone    [style=dashed];
+  ad_gone    -> banner     [label="shown", style=dashed];
+  ad_gone    -> b_place    [label="off", style=dashed];
+  w_adv      -> ad_commit  [label="Apply / Cancel"];
+  ad_commit  -> pl_est     [label="estimate + badge", style=dashed];
+  w_adv      -> w_file     [label="Export… / Import…", style=dotted];
+  w_file     -> ad_import  [label="Import", style=dotted];
+  b_place    -> w_views    [label="> 25 views", style=dotted];
+  pl_result  -> b_openall  [label="exhaustive with GDS", style=dashed];
 
-  b_place    -> pl_run     [label="extra JSON ok,\nengine ready"];
-  b_place    -> w_warn     [label="bad extra JSON", style=dotted];
+  b_place    -> pl_run     [label="other keys ok,\nengine ready"];
+  b_place    -> w_warn     [label="bad other keys", style=dotted];
   b_place    -> su_head    [label="engine not ready\n(can_start)", style=dotted, lhead=cluster_setup];
-  pl_gds     -> pl_run     [label="gds key if possible", style=dashed];
+  pl_gds     -> pl_run     [label="gds key when ticked", style=dashed];
   pl_run     -> pl_result  [label="ok", style=dashed];
   pl_run     -> st_line    [label="progress / error", style=dashed];
   nl_read    -> st_line    [style=dashed];
-  pdk_conv   -> st_line    [style=dashed];
-  pdk_dry    -> st_line    [style=dashed];
-  pdk_ext    -> st_line    [style=dashed];
   st_cancel  -> st_line    [label="kills the process tree\n→ Cancelled"];
   pl_run     -> f_runlog   [label="each run writes", style=dashed];
   nl_read    -> f_runlog   [style=dashed];
-  pdk_ext    -> f_runlog   [style=dashed];
-  pdk_conv   -> f_runlog   [style=dashed];
-  pdk_dry    -> f_runlog   [style=dashed];
   b_log      -> lg_text    [label="last run's log", style=dotted, lhead=cluster_log];
   b_engine   -> su_head    [style=dotted, lhead=cluster_setup];
+  guide      [label="browser: docs/guide/<page>.md\non the tag v<version>\n(run_panel.HELP)", shape=note];
+  b_help     -> guide      [style=dotted];
   b_close    -> cl_save;
 
   lg_open    -> os_editor  [style=dotted];

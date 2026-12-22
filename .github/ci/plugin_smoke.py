@@ -66,7 +66,7 @@ assert engine_setup.engine_error(engine_dir) is None, engine_setup.engine_error(
 for argv, env, cwd in engine_setup.requirements_commands(engine_dir):
     run_command(argv, env, cwd)
 print("PDKs:", pdks.names(engine_dir))
-assert "sky130" in pdks.names(engine_dir)
+assert {"sky130A", "gf180mcuD"} <= set(pdks.names(engine_dir))
 print("native: linker", engine_setup.linker_error(), "| PATH rust", engine_setup.path_rust_works(engine_dir),
       "| temporary rust possible", engine_setup.temporary_rust_possible())
 

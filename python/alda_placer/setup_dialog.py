@@ -12,7 +12,7 @@ import shlex
 import pya
 
 from alda_placer import engine, engine_setup
-from alda_placer.run_panel import LogWindow, guarded, wrapping_label
+from alda_placer.run_panel import HelpButton, LogWindow, fold_button, guarded, wrapping_label
 from alda_placer.runner import Process
 
 _POLL_MS = 100
@@ -49,6 +49,7 @@ class SetupDialog(pya.QDialog):
         opt = pya.QVBoxLayout(self._options)
         opt.setContentsMargins(12, 0, 0, 0)
         choose = pya.QPushButton("Use another Python…", self._options)
+        choose.autoDefault = False
         choose.clicked += self._choose_python
         row = pya.QHBoxLayout()
         row.addWidget(choose)
@@ -65,10 +66,12 @@ class SetupDialog(pya.QDialog):
         row = pya.QHBoxLayout()
         local_dir = self._status.get("engine_dir", "") if self._status.get("engine_tag", "") is None else ""
         self._engine_dir = pya.QLineEdit(local_dir, self._options)
-        browse = pya.QPushButton("Browse…", self._options)
-        browse.clicked += self._browse
+        self._engine_dir.textChanged += self._option_changed
+        self._browse_btn = pya.QPushButton("Browse…", self._options)
+        self._browse_btn.autoDefault = False
+        self._browse_btn.clicked += self._browse
         row.addWidget(self._engine_dir, 1)
-        row.addWidget(browse)
+        row.addWidget(self._browse_btn)
         opt.addLayout(row)
         self._native = pya.QCheckBox("Install the native kernel (faster, same results)", self._options)
         self._native.checked = True
@@ -79,11 +82,7 @@ class SetupDialog(pya.QDialog):
         self._allow_rust.checked = self._rust_before
         self._allow_rust.toggled += self._option_changed
         opt.addWidget(self._allow_rust)
-        self._options.visible = False
-        fold = pya.QPushButton("Options ▸", self)
-        fold.checkable = True
-        fold.toggled += self._fold_options
-        self._fold = fold
+        self._fold = fold_button(self, "Options", self._options, self._fold_options)
 
         self._phase = wrapping_label("", self)
         self._bar = pya.QProgressBar(self)
@@ -93,12 +92,15 @@ class SetupDialog(pya.QDialog):
         if os.path.isfile(_LOG):
             self._log.set_file(_LOG)        # the last setup's log, until Install starts a new one
         self._log_button = pya.QPushButton("Log…", self)
+        self._log_button.autoDefault = False
         self._log_button.clicked += self._show_log
 
         row = pya.QHBoxLayout()
-        row.addWidget(fold)
+        row.addWidget(self._fold)
         row.addStretch(1)
         row.addWidget(self._log_button)
+        self.help_button = HelpButton("setup", self)
+        row.addWidget(self.help_button)
         layout.addLayout(row)
         layout.addWidget(self._options)
         layout.addWidget(self._phase)
@@ -107,6 +109,7 @@ class SetupDialog(pya.QDialog):
         buttons = pya.QHBoxLayout()
         buttons.addStretch(1)
         self._later = pya.QPushButton("Later" if not self._ready() else "Close", self)
+        self._later.autoDefault = False
         self._later.clicked += lambda: self.reject()   # clicked(checked): reject() takes none
         self._install = pya.QPushButton(self)
         self._install.default = True
@@ -166,15 +169,19 @@ class SetupDialog(pya.QDialog):
         self._plan.text = "\n".join(lines)
         self._install.enabled = self._python is not None and self._proc is None
         self._allow_rust.visible = self._native.checked and not wheel
+        self._engine_dir.enabled = self._local.checked
+        self._browse_btn.enabled = self._local.checked
 
     def _wheel(self):
         tag = self._lock["tag"] if self._download.checked else None
         return engine_setup.prebuilt_wheel(self._lock, {"engine_tag": tag})
 
     @guarded
-    def _fold_options(self, on) -> None:
-        self._options.visible = on
-        self._fold.text = "Options ▾" if on else "Options ▸"
+    def _fold_options(self, _on) -> None:
+        w = self.width
+        self.adjustSize()
+        if self.width < w:
+            self.resize(w, self.height)
 
     @guarded
     def _show_log(self) -> None:
@@ -316,7 +323,9 @@ class SetupDialog(pya.QDialog):
 
     def _fail(self, text: str) -> None:
         self._bar.visible = False
-        self._phase.text = "⚠ %s\nDetails: Log… (file %s)" % (text, _LOG)
+        self._phase.text = "⚠ %s\nDetails: open Log… (file: %s)" % (text, os.path.basename(_LOG))
+        self._phase.toolTip = _LOG
+        self._phase.styleSheet = "color: #d9822b;"
         self._append("ERROR: " + text)
         self._install.enabled = self._python is not None
         self._install.text = "Retry"

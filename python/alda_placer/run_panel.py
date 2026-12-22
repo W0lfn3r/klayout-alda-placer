@@ -11,10 +11,12 @@ import traceback
 
 import pya
 
-from alda_placer import runner
+from alda_placer import __version__, runner
 
 _POLL_MS = 100
 _PHASE_CHARS = 160          # the phase line shows the start of an error; the log has all of it
+GUIDE_URL = "https://github.com/W0lfn3r/klayout-alda-placer/blob/v%s/docs/guide/%s"
+HELP = {"steps": "steps.md", "advanced": "advanced.md", "setup": "setup.md#the-engine"}
 
 
 def guarded(method):
@@ -65,6 +67,42 @@ def form_layout(parent=None) -> pya.QFormLayout:
     return form
 
 
+def row_widget(parent) -> tuple:
+    """A widget holding an HBox, for QFormLayout.addRow: a bare layout passed there is not kept by
+    pya, so its widgets lost their place and piled up in the top-left corner."""
+    box = pya.QWidget(parent)
+    row = pya.QHBoxLayout(box)
+    row.setContentsMargins(0, 0, 0, 0)
+    return box, row
+
+
+def path_row(parent, edit: pya.QLineEdit, on_browse) -> pya.QWidget:
+    box, row = row_widget(parent)
+    row.addWidget(edit, 1)
+    browse = pya.QPushButton("Browse…", box)
+    browse.autoDefault = False
+    browse.clicked += on_browse
+    row.addWidget(browse)
+    return box
+
+
+def fold_button(parent, text: str, widget: pya.QWidget, on_toggle=None) -> pya.QPushButton:
+    """A native push button that shows / hides widget (folded at start); non-checkable so macOS
+    keeps the normal neutral rounded button style instead of painting it primary blue."""
+    button = pya.QPushButton(text + " ▸", parent)
+    button.autoDefault = False
+    widget.visible = False
+
+    def toggle():
+        on = not widget.visible
+        widget.visible = on
+        button.text = text + (" ▾" if on else " ▸")
+        if on_toggle is not None:
+            on_toggle(on)
+    button.clicked += toggle
+    return button
+
+
 class LogWindow(pya.QDialog):
     """The log in its own window (not modal). Every line also goes to a text file (set_file), which
     Open log file / Open folder show in the system's own programs, so anyone can find it later."""
@@ -80,18 +118,23 @@ class LogWindow(pya.QDialog):
         layout.addWidget(self._where)
         self._text = pya.QPlainTextEdit(self)
         self._text.readOnly = True
+        self._text.setFont(pya.QFontDatabase.systemFont(pya.QFontDatabase.FixedFont))
         layout.addWidget(self._text, 1)
         row = pya.QHBoxLayout()
         self._open_file = pya.QPushButton("Open log file", self)
+        self._open_file.autoDefault = False
         self._open_file.toolTip = "open log.txt in the system's text editor"
         self._open_file.clicked += self._show_file
         self._open_dir = pya.QPushButton("Open folder", self)
+        self._open_dir.autoDefault = False
         self._open_dir.toolTip = "the folder of this run: job, log, results"
         self._open_dir.clicked += self._show_dir
         self._copy = pya.QPushButton("Copy path", self)
+        self._copy.autoDefault = False
         self._copy.clicked += self._copy_path
         self._buttons = (self._open_file, self._open_dir, self._copy)
         self._close = pya.QPushButton("Close", self)
+        self._close.autoDefault = False
         self._close.clicked += lambda: self.hide()     # clicked(checked): hide() takes none
         for b in self._buttons:
             row.addWidget(b)
@@ -154,6 +197,30 @@ def _open_path(path: str) -> None:
         pya.QDesktopServices.openUrl(pya.QUrl.fromLocalFile(path))
 
 
+def help_url(page: str) -> str:
+    """The guide page of a ? button, on the tag of this plugin version."""
+    return GUIDE_URL % (__version__, HELP[page])
+
+
+def _open_url(url: str) -> None:
+    pya.QDesktopServices.openUrl(pya.QUrl(url))
+
+
+class HelpButton(pya.QPushButton):
+    """Help: opens the guide page of its window (HELP) in the browser."""
+
+    def __init__(self, page: str, parent, label: str = "Help"):
+        super().__init__(label, parent)
+        self.page = page
+        self.autoDefault = False
+        self.toolTip = "Open the user guide in the browser"
+        self.clicked += self._open
+
+    @guarded
+    def _open(self) -> None:
+        _open_url(help_url(self.page))
+
+
 class RunPanel(pya.QWidget):
     """start(run, on_done): shows the run's events; on_done(code, events) when it has ended
     (code < 0: cancelled). The caller reads what it needs (result, stage fields) from events."""
@@ -171,6 +238,7 @@ class RunPanel(pya.QWidget):
         row = pya.QHBoxLayout()
         self._phase = wrapping_label("", self)
         self._cancel = pya.QPushButton("Cancel", self)
+        self._cancel.autoDefault = False
         self._cancel.clicked += self.cancel
         self._cancel.visible = False
         row.addWidget(self._phase, 1)

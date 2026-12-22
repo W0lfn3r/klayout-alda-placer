@@ -1,11 +1,14 @@
-"""Tools menu entry and toolbar button that open the placer dialog."""
+"""Tools menu entry and toolbar button that open the modeless placer window."""
 from __future__ import annotations
 
 from pathlib import Path
+import sys
+import traceback
 
 import pya
 
 _ACTION = None      # keeps the action alive; KLayout holds only a weak reference
+_DIALOG = None      # keeps the modeless window alive until closed
 
 
 def install() -> None:
@@ -25,6 +28,27 @@ def install() -> None:
     menu.insert_item("@toolbar.end", "alda_placer_tb", _ACTION)
 
 
+def _clear_dialog(_result=None) -> None:
+    global _DIALOG
+    _DIALOG = None
+
+
 def _open_dialog() -> None:
-    from alda_placer.dialog import PlacerDialog
-    PlacerDialog(pya.Application.instance().main_window()).exec_()
+    global _DIALOG
+    try:
+        if _DIALOG is not None:
+            _DIALOG.showNormal() if _DIALOG.isMinimized() else _DIALOG.show()
+            _DIALOG.raise_()
+            _DIALOG.activateWindow()
+            return
+        from alda_placer.dialog import PlacerDialog
+        _DIALOG = PlacerDialog(pya.Application.instance().main_window())
+        _DIALOG.finished += _clear_dialog
+        _DIALOG.show()
+        _DIALOG.raise_()
+        _DIALOG.activateWindow()
+    except Exception:
+        text = traceback.format_exc()
+        sys.stderr.write(text)
+        pya.QMessageBox.warning(pya.Application.instance().main_window(),
+                                "ALDA Placer: internal error", text)
