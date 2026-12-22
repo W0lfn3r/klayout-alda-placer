@@ -66,6 +66,7 @@ class SetupDialog(pya.QDialog):
         row = pya.QHBoxLayout()
         local_dir = self._status.get("engine_dir", "") if self._status.get("engine_tag", "") is None else ""
         self._engine_dir = pya.QLineEdit(local_dir, self._options)
+        self._engine_dir.textChanged += self._option_changed
         self._browse_btn = pya.QPushButton("Browse…", self._options)
         self._browse_btn.autoDefault = False
         self._browse_btn.clicked += self._browse

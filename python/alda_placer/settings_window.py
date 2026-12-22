@@ -40,6 +40,26 @@ _TREE_WIDTH = 185
 _SCOPE_GLOBAL = "__global__"
 
 
+class _EnterLineEdit(pya.QLineEdit):
+    """QLineEdit whose Return/Enter runs on_enter instead of triggering the dialog's default button."""
+
+    def __init__(self, text: str, on_enter, parent=None):
+        super().__init__(text, parent)
+        self._on_enter = on_enter
+
+    def keyPressEvent(self, event):
+        try:
+            if event.key() in (pya.Qt.Key_Return, pya.Qt.Key_Enter):
+                event.accept()
+                if self._on_enter is not None:
+                    self._on_enter()
+            else:
+                pya.QLineEdit.keyPressEvent(self, event)
+        except Exception:                   # pya virtual: never let an exception escape
+            import traceback
+            traceback.print_exc()
+
+
 class SettingsWindow(pya.QDialog):
 
     def __init__(self, saved: dict, extra_text: str, job_fn: Callable[[], dict], on_change,
@@ -208,7 +228,7 @@ class SettingsWindow(pya.QDialog):
 
         self.options_box = pya.QGroupBox("Engine options", page)
         opt_lay = pya.QVBoxLayout(self.options_box)
-        self.filter = pya.QLineEdit(self.options_box)
+        self.filter = _EnterLineEdit("", None, self.options_box)
         self.filter.placeholderText = "Filter engine options (Ctrl+F)…"
         self.filter.textChanged += self._filter_options
         opt_lay.addWidget(self.filter)
@@ -245,7 +265,7 @@ class SettingsWindow(pya.QDialog):
         lay.addLayout(mode_row)
 
         # List input (also supports start:step:stop directly)
-        self._sw_list_edit = pya.QLineEdit(box)
+        self._sw_list_edit = _EnterLineEdit("", self._apply_sweep, box)
         self._sw_list_edit.placeholderText = "e.g. 2, 4, 8  or  0.5:0.5:2"
         lay.addWidget(self._sw_list_edit)
 
@@ -254,15 +274,15 @@ class SettingsWindow(pya.QDialog):
         rg_lay = pya.QHBoxLayout(self._sw_range_widget)
         rg_lay.setContentsMargins(0, 0, 0, 0)
         rg_lay.addWidget(pya.QLabel("Start:", self._sw_range_widget))
-        self._sw_start = pya.QLineEdit("0.5", self._sw_range_widget)
+        self._sw_start = _EnterLineEdit("0.5", self._apply_sweep, self._sw_range_widget)
         self._sw_start.textChanged += self._update_range_preview
         rg_lay.addWidget(self._sw_start)
         rg_lay.addWidget(pya.QLabel("Step:", self._sw_range_widget))
-        self._sw_step = pya.QLineEdit("0.5", self._sw_range_widget)
+        self._sw_step = _EnterLineEdit("0.5", self._apply_sweep, self._sw_range_widget)
         self._sw_step.textChanged += self._update_range_preview
         rg_lay.addWidget(self._sw_step)
         rg_lay.addWidget(pya.QLabel("Stop:", self._sw_range_widget))
-        self._sw_stop = pya.QLineEdit("2.0", self._sw_range_widget)
+        self._sw_stop = _EnterLineEdit("2.0", self._apply_sweep, self._sw_range_widget)
         self._sw_stop.textChanged += self._update_range_preview
         rg_lay.addWidget(self._sw_stop)
         self._sw_range_widget.visible = False
@@ -301,6 +321,7 @@ class SettingsWindow(pya.QDialog):
     def run(self) -> None:
         self._opened = True
         self._snapshot = self._take_snapshot()
+        self._close_sweep_editor()
         self._rebuild_tree()
         self._render_scope()
         self.runs.refresh()
@@ -338,6 +359,7 @@ class SettingsWindow(pya.QDialog):
         if self._list is not None:
             self._rebuild_engine_options()
         self.runs.load_values(snap["runs"])
+        self._close_sweep_editor()
         self._rebuild_tree()
         self._on_change()
 
@@ -510,9 +532,17 @@ class SettingsWindow(pya.QDialog):
         self._close_sweep_editor()
         self._render_scope()
 
+    def _scope_title(self, scope: str) -> str:
+        if scope == _SCOPE_GLOBAL:
+            return "<b>Global defaults</b> — base settings inherited by TOP and subcircuits."
+        if scope == runs_model.TOP:
+            return "<b>TOP</b> — click the sweep icon on any parameter to vary it across runs."
+        return ("<b>Subcircuit: %s</b> — single values apply to every run (placer_map); "
+                "sweep varies across runs." % scope)
+
     def _render_scope(self) -> None:
         if self._scope == _SCOPE_GLOBAL:
-            self._scope_header.text = "<b>Global defaults</b> — base settings inherited by TOP and subcircuits."
+            self._scope_header.text = self._scope_title(_SCOPE_GLOBAL)
             self._scope_stack.currentIndex = 0
             return
         self._scope_stack.currentIndex = 1
@@ -525,11 +555,7 @@ class SettingsWindow(pya.QDialog):
 
         scope = self._scope
         is_top = scope == runs_model.TOP
-        self._scope_header.text = (
-            "<b>TOP</b> — click the sweep icon on any parameter to vary it across runs."
-            if is_top else
-            "<b>Subcircuit: %s</b> — single values apply to every run (placer_map); sweep varies across runs."
-            % scope)
+        self._scope_header.text = self._scope_title(scope)
         try:
             job = self._job_fn()
         except ValueError:
@@ -599,10 +625,12 @@ class SettingsWindow(pya.QDialog):
         elif allow_single:
             own_val = (self._subckt_values.get(scope) or {}).get(key)
             eff_val, eff_src = runs_model.effective(runs_model.TOP, key, {}, {}, job, opt)
-            edit = pya.QLineEdit("" if own_val is None else str(own_val), box)
+            edit = _EnterLineEdit("" if own_val is None else str(own_val), None, box)
+            commit = self._make_subckt_editor(scope, key, opt, edit)
+            edit._on_enter = commit
             edit.placeholderText = "%s (%s)" % ("default" if eff_val is None else str(eff_val), eff_src)
             edit.toolTip = opt.get("help", "")
-            edit.editingFinished += self._make_subckt_editor(scope, key, opt, edit)
+            edit.editingFinished += commit
             row.addWidget(edit, 1)
         else:
             eff_val, eff_src = runs_model.effective(runs_model.TOP, key, {}, {}, job, opt)
@@ -637,6 +665,7 @@ class SettingsWindow(pya.QDialog):
                 except ValueError as e:
                     self._scope_header.text = "⚠ %s.%s: %s" % (scope, key, e)
                     return
+            self._scope_header.text = self._scope_title(scope)
             self._rebuild_tree()
             self._update()
         return lambda: edited(self)
@@ -793,6 +822,7 @@ class SettingsWindow(pya.QDialog):
     def _focus_filter(self) -> None:
         self.tabs.currentIndex = 0
         self._scope = _SCOPE_GLOBAL
+        self._rebuild_tree()
         self._render_scope()
         self.filter.setFocus()
         self.filter.selectAll()

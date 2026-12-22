@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sys
+import traceback
 
 import pya
 
@@ -33,13 +35,20 @@ def _clear_dialog(_result=None) -> None:
 
 def _open_dialog() -> None:
     global _DIALOG
-    if _DIALOG is not None and _DIALOG.visible:
+    try:
+        if _DIALOG is not None:
+            _DIALOG.showNormal() if _DIALOG.isMinimized() else _DIALOG.show()
+            _DIALOG.raise_()
+            _DIALOG.activateWindow()
+            return
+        from alda_placer.dialog import PlacerDialog
+        _DIALOG = PlacerDialog(pya.Application.instance().main_window())
+        _DIALOG.finished += _clear_dialog
+        _DIALOG.show()
         _DIALOG.raise_()
         _DIALOG.activateWindow()
-        return
-    from alda_placer.dialog import PlacerDialog
-    _DIALOG = PlacerDialog(pya.Application.instance().main_window())
-    _DIALOG.finished += _clear_dialog
-    _DIALOG.show()
-    _DIALOG.raise_()
-    _DIALOG.activateWindow()
+    except Exception:
+        text = traceback.format_exc()
+        sys.stderr.write(text)
+        pya.QMessageBox.warning(pya.Application.instance().main_window(),
+                                "ALDA Placer: internal error", text)

@@ -638,14 +638,27 @@ def test_runs_window():
 
         win._open_sweep_editor("TOP", "area")
         win._sw_list_edit.text = "2, 4, 8"
-        win._sw_apply.click()
+        key(win._sw_list_edit, pya.Qt.Key_Return)
+        seen["enter_applied"] = (win.runs.get_sweep("TOP", "area") is not None and win.visible
+                                 and not win._sweep_box.visible)
         win._open_sweep_editor("TOP", "wl")
         win._sw_list_edit.text = "4, 2, 1"
         win._sw_apply.click()
         win.tabs.currentIndex = 1
         win.runs.combine.currentIndex = win.runs.combine.findText(runs.PAIRED)
-        win.runs.nominal_box.checked = False
+        # Uncheck Nominal via its row-0 table checkbox, then toggle r01 via row-0 checkbox (no off-by-one)
+        def row_cb(r):
+            return next(c for c in win.runs.table.cellWidget(r, 0).children() if isinstance(c, pya.QCheckBox))
+        row_cb(0).checked = False
+        seen["nom_unchecked_rows"] = win.runs.table.rowCount
+        row_cb(0).checked = False
+        seen["after_toggle_r01"] = win.runs.count()
+        row_cb(0).checked = True
         seen["paired_job"] = json.loads(win.preview.toPlainText()).get("top_runs")
+
+        win._focus_filter()
+        seen["ctrl_f_tree"] = win.tree.currentItem.text(0) == "Global"
+        win.tabs.currentIndex = 1
 
         win.runs.set_sweep("TOP", "area", [])
         win._open_sweep_editor("TOP", "wl")
@@ -671,11 +684,21 @@ def test_runs_window():
         t = win.runs.table
         last_row = t.rowCount - 1
         seen["inherited_tip"] = cell(t, last_row, 2)[1]
+        # Confirming an inherited 'default' cell does not trigger a parse error
+        seed_col = t.columnCount - 1
+        t.item(last_row, seed_col).setText("default")
+        seen["default_cell_ok"] = "⚠" not in win.runs.message.text
         win.ok_button.click()
 
     answer = ModalAnswer(inside)
     pl.advanced_button.click()
     answer.stop()
+    check("Enter in sweep editor applies sweep without closing dialog", seen.get("enter_applied"), seen)
+    check("Runs table: unchecking Nominal removes row 0 cleanly and keeps row checkboxes aligned",
+          seen.get("nom_unchecked_rows") == 3 and seen.get("after_toggle_r01") == 2, seen)
+    check("Ctrl+F selects Global in the scope tree", seen.get("ctrl_f_tree"), seen)
+    check("Runs table: confirming inherited 'default' cell clears cleanly without error",
+          seen.get("default_cell_ok"), seen)
     check("Case 1 (Paired 1-to-1): exact 3 paired runs", seen.get("paired_job") == [
         {"area": 2.0, "wl": 4.0}, {"area": 4.0, "wl": 2.0}, {"area": 8.0, "wl": 1.0}], seen.get("paired_job"))
     check("Case 2 (Range × subckt): 3×2 + Nominal = 7 runs",
@@ -687,6 +710,19 @@ def test_runs_window():
     check("Runs table: inherited cell tooltip explains source",
           "Inherited:" in seen.get("inherited_tip", ""), seen.get("inherited_tip"))
     check("estimate scales by runs count", pl.estimate.toolTip.startswith("8 runs ×"), pl.estimate.toolTip)
+
+    # Clear all clears sweeps and custom rows; Cancel rolls it back
+    def inside_clear_cancel(win):
+        win.tabs.currentIndex = 1
+        win.runs.clear_button.click()
+        seen["after_clear"] = (win.runs.sweeps, win.runs.rows)
+        win.cancel_button.click()
+    answer = ModalAnswer(inside_clear_cancel)
+    pl.advanced_button.click()
+    answer.stop()
+    check("Clear all removes sweeps and custom rows; Cancel restores them",
+          seen.get("after_clear") == ([], []) and len(w.runs.sweeps) == 2 and len(w.runs.rows) == 1,
+          (seen.get("after_clear"), len(w.runs.sweeps), len(w.runs.rows)))
 
     w.runs.set_runs([{"TOP": {"wl": 1.0}, "comp_core": {"ar": 0.2}},
                      {"TOP": {"wl": 1.0}, "comp_core": {"ar": 0.5}},
@@ -800,6 +836,7 @@ def test_setup():
     s._fold.click()
     s._local.checked = True
     s._engine_dir.text = TMP                            # no engine in there
+    check("typing local engine folder updates plan text live", TMP in s._plan.text, s._plan.text)
     FakeProcess.started = []
     s._install.click()
     check("local folder without an engine: error, nothing run", s._install.text == "Retry"

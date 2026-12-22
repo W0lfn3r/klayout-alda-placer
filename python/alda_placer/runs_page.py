@@ -48,7 +48,7 @@ class RunsPage(pya.QWidget):
         self._global_job, self._subckt_values, self._on_change = global_job, subckt_values, on_change
         self.nominal = bool(saved.get("nominal", True))
         self.sweeps: List[dict] = [dict(s) for s in saved.get("sweeps") or []]
-        self._swept_enabled: List[bool] = []
+        self._swept_enabled: List[bool] = [bool(x) for x in saved.get("swept_enabled") or []]
         self.rows: List[dict] = [{"enabled": bool(r.get("enabled", True)), "run": _copy_run(r["run"])}
                                  for r in saved.get("list") or []]
         self.extra_cols: List[Tuple[str, str]] = [tuple(c) for c in saved.get("extra_cols") or []]
@@ -124,13 +124,14 @@ class RunsPage(pya.QWidget):
     def values(self) -> dict:
         return {"nominal": self.nominal, "combine": self.combine.currentText,
                 "sweeps": [dict(s, values=list(s["values"])) for s in self.sweeps],
+                "swept_enabled": list(self._swept_enabled),
                 "extra_cols": [list(c) for c in self.extra_cols],
                 "list": [{"enabled": r["enabled"], "run": _copy_run(r["run"])} for r in self.rows]}
 
     def load_values(self, saved: dict) -> None:
         self.nominal = bool(saved.get("nominal", True))
         self.sweeps = [dict(s, values=list(s["values"])) for s in saved.get("sweeps") or []]
-        self._swept_enabled = []
+        self._swept_enabled = [bool(x) for x in saved.get("swept_enabled") or []]
         self.rows = [{"enabled": bool(r.get("enabled", True)), "run": _copy_run(r["run"])}
                      for r in saved.get("list") or []]
         self.extra_cols = [tuple(c) for c in saved.get("extra_cols") or []]
@@ -321,14 +322,15 @@ class RunsPage(pya.QWidget):
                 self.nominal_box.checked = on
             finally:
                 self.nominal_box.blockSignals(False)
+            self._changed()
+            return
+        offset = 1 if self.nominal else 0
+        idx = row - offset
+        n_swept = len(self._swept_enabled)
+        if idx < n_swept:
+            self._swept_enabled[idx] = on
         else:
-            offset = 1 if self.nominal else 0
-            idx = row - offset
-            n_swept = len(self._swept_enabled)
-            if idx < n_swept:
-                self._swept_enabled[idx] = on
-            else:
-                self.rows[idx - n_swept]["enabled"] = on
+            self.rows[idx - n_swept]["enabled"] = on
         self._update_footer()
         self._on_change()
 
@@ -413,7 +415,8 @@ class RunsPage(pya.QWidget):
         else:
             idx = row - (1 if self.nominal else 0) - len(self._swept_enabled)
             run = self.rows[idx]["run"]
-        if not text:
+        choices = self._options[key].get("choices") or ()
+        if not text or (text == "default" and "default" not in choices):
             _clear_key(run, scope, key)
         else:
             try:
