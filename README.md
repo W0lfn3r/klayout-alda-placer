@@ -5,8 +5,8 @@ layout you can adjust. Every instance carries its name, model, sizes and termina
 spacing follows the PDK's rules; run your own DRC and LVS on the result
 ([The placed layout](docs/guide/layout.md)).
 
-> **Status: 0.6.0 in development.** Places sky130A and gf180mcuD netlists; this version is tested
-> on macOS so far ([Limits](#limits)).
+> **Status: 0.6.0.** Places sky130A and gf180mcuD netlists; tested on macOS and verified in CI on
+> Linux, Windows and macOS ([Limits](#limits)).
 
 ## Install
 
